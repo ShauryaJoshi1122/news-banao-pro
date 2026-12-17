@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Server, ShieldAlert, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, Lock, Server, ShieldAlert, UserPlus } from 'lucide-react';
 import {
   AppUser,
   getApiBaseUrl,
@@ -25,13 +25,14 @@ export const LoginScreen: React.FC<Props> = ({ appConfig, initialNotice, onAuthe
   const [showServerBox, setShowServerBox] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(initialNotice ?? null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   if (appConfig?.maintenanceMode) {
     return (
-      <div className="app-shell" style={{ justifyContent: 'center', padding: 20 }}>
-        <div className="ui-card" style={{ textAlign: 'center', padding: 24 }}>
+      <div className="login-page">
+        <div className="login-card" style={{ textAlign: 'center', padding: 28 }}>
           <ShieldAlert size={40} color="#7e2d40" style={{ marginBottom: 10 }} />
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Maintenance Mode</div>
           <p style={{ fontSize: 13.5, color: '#5d5155', lineHeight: 1.5, margin: 0 }}>
@@ -74,15 +75,8 @@ export const LoginScreen: React.FC<Props> = ({ appConfig, initialNotice, onAuthe
   };
 
   return (
-    <div
-      className="app-shell"
-      style={{
-        justifyContent: 'center',
-        padding: 18,
-        background: 'linear-gradient(165deg, #fdf8f9 0%, #f3e4e9 100%)',
-      }}
-    >
-      <div className="ui-card" style={{ padding: 22, borderRadius: 16 }}>
+    <div className="login-page">
+      <div className="login-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div
@@ -202,14 +196,26 @@ export const LoginScreen: React.FC<Props> = ({ appConfig, initialNotice, onAuthe
 
           <div className="ui-field">
             <label>Password</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              placeholder="Minimum 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={6}
+                placeholder="Minimum 6 characters"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={{ paddingRight: 40 }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+                style={{ position: 'absolute', right: 4, width: 32, height: 32 }}
+              >
+                {showPassword ? <EyeOff size={16} color="#6e6367" /> : <Eye size={16} color="#6e6367" />}
+              </button>
+            </div>
           </div>
 
           {error && (

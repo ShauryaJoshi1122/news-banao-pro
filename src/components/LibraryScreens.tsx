@@ -13,16 +13,17 @@ export const ProjectsScreen: React.FC<{
 }> = ({ projects, onOpenProject, onDuplicateProject, onDeleteProject, onCreateNew, onOpenDrawer }) => (
   <>
     <header className="nb-header">
-      <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+      <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer}>
         <Menu size={22} />
       </button>
       <div className="nb-header-title">Projects</div>
-      <button type="button" className="icon-btn" onClick={onCreateNew}>
+      <button type="button" className="icon-btn" onClick={onCreateNew} title="New Bulletin">
         <Plus size={20} />
       </button>
     </header>
 
     <div className="scroll-body">
+      <div className="scroll-inner">
       {projects.length === 0 ? (
         <div className="ui-card" style={{ textAlign: 'center', padding: 28 }}>
           <FolderOpen size={32} color="#7e2d40" style={{ marginBottom: 8 }} />
@@ -35,44 +36,62 @@ export const ProjectsScreen: React.FC<{
           </button>
         </div>
       ) : (
-        projects.map((p) => (
-          <div
-            key={p.id}
-            className="ui-card"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
-          >
-            <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onOpenProject(p)}>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>
-                {p.channel.name} • {p.name}
+        <div className="projects-grid">
+          {projects.map((p) => (
+            <div
+              key={p.id}
+              className="ui-card"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                marginBottom: 0,
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onOpenProject(p)}>
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 3 }}>
+                  {p.channel.name} • {p.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: '#6e6367',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    marginBottom: 5,
+                  }}
+                >
+                  {p.headline.title}
+                </div>
+                <span className="ui-pill" style={{ padding: '2px 8px', minHeight: 0, fontSize: 10.5 }}>
+                  {p.resolution} • {p.aspectRatio}
+                </span>
               </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: '#6e6367',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {p.resolution} • {p.headline.title}
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  title="Duplicate project"
+                  onClick={() => onDuplicateProject(p)}
+                >
+                  <Copy size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  title="Delete project"
+                  onClick={() => onDeleteProject(p.id)}
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="ui-btn"
-                title="Duplicate project"
-                onClick={() => onDuplicateProject(p)}
-              >
-                <Copy size={14} />
-              </button>
-              <button type="button" className="ui-btn" onClick={() => onDeleteProject(p.id)}>
-                <Trash2 size={14} />
-              </button>
-            </div>
-          </div>
-        ))
+          ))}
+        </div>
       )}
+      </div>
     </div>
   </>
 );
@@ -88,7 +107,7 @@ export const FavouritesScreen: React.FC<{
   return (
     <>
       <header className="nb-header">
-        <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+        <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer}>
           <Menu size={22} />
         </button>
         <div className="nb-header-title">Favourites</div>
@@ -96,6 +115,7 @@ export const FavouritesScreen: React.FC<{
       </header>
 
       <div className="scroll-body">
+        <div className="scroll-inner">
         {favItems.length === 0 ? (
           <div className="ui-card" style={{ textAlign: 'center', padding: 28 }}>
             <Heart size={32} color="#7e2d40" style={{ marginBottom: 8 }} />
@@ -127,6 +147,7 @@ export const FavouritesScreen: React.FC<{
             ))}
           </div>
         )}
+        </div>
       </div>
     </>
   );
@@ -141,7 +162,7 @@ export const MyFramesScreen: React.FC<{
 }> = ({ frames, onUploadFrame, onUseFrame, onDeleteFrame, onOpenDrawer }) => (
   <>
     <header className="nb-header">
-      <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+      <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer}>
         <Menu size={22} />
       </button>
       <div className="nb-header-title">My Frames</div>
@@ -160,7 +181,8 @@ export const MyFramesScreen: React.FC<{
     </header>
 
     <div className="scroll-body">
-      <div className="ui-card">
+      <div className="scroll-inner">
+      <div className="ui-card" style={{ borderStyle: 'dashed', borderWidth: 1.5, borderColor: '#cfaeb8' }}>
         <div className="ui-card-title">
           <span>Custom PNG Overlay Frames</span>
           <label className="maroon-pill-btn" style={{ cursor: 'pointer' }}>
@@ -229,6 +251,7 @@ export const MyFramesScreen: React.FC<{
           ))}
         </div>
       )}
+      </div>
     </div>
   </>
 );

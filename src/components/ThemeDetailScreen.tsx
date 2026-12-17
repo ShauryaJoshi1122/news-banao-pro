@@ -351,7 +351,8 @@ export const ThemeDetailScreen: React.FC<Props> = ({
       </header>
 
       <div className="scroll-body">
-        <div className="zone-strip" style={{ marginBottom: 10 }}>
+        <div className="scroll-inner">
+          <div className="zone-strip" style={{ marginBottom: 12 }}>
           {(['ALL', '16:9', '9:16', '1:1', '4:5'] as const).map((r) => (
             <button
               key={r}
@@ -397,6 +398,7 @@ export const ThemeDetailScreen: React.FC<Props> = ({
               </div>
             );
           })}
+        </div>
         </div>
       </div>
     </>

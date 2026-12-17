@@ -1263,24 +1263,29 @@ export const EditorScreen: React.FC<Props> = ({
           </button>
         </div>
 
-        <select
-          className="res-select"
-          value={project.resolution}
-          onChange={(e) => {
-            const res = e.target.value as ResolutionPreset;
-            onChange((p) => ({
-              ...p,
-              resolution: res,
-              aspectRatio: RESOLUTION_MAP[res].aspectRatio,
-            }));
-          }}
-        >
-          {(Object.keys(RESOLUTION_MAP) as ResolutionPreset[]).map((r) => (
-            <option key={r} value={r}>
-              {RESOLUTION_MAP[r].label}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <select
+            className="res-select"
+            value={project.resolution}
+            onChange={(e) => {
+              const res = e.target.value as ResolutionPreset;
+              onChange((p) => ({
+                ...p,
+                resolution: res,
+                aspectRatio: RESOLUTION_MAP[res].aspectRatio,
+              }));
+            }}
+          >
+            {(Object.keys(RESOLUTION_MAP) as ResolutionPreset[]).map((r) => (
+              <option key={r} value={r}>
+                {RESOLUTION_MAP[r].label}
+              </option>
+            ))}
+          </select>
+          <span className="desktop-project-pill" title={`${project.channel.name} — ${project.name}`}>
+            {project.channel.name} • {project.name}
+          </span>
+        </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <button
@@ -1302,7 +1307,8 @@ export const EditorScreen: React.FC<Props> = ({
         </div>
       </header>
 
-      <div className="editor-workspace">
+      <div className="editor-desktop-frame">
+        <div className="editor-workspace">
         {/* Interactive Preview Stage */}
         <section className="editor-preview-wrap">
           {!isPreviewCollapsed && !keyboardOpen && (
@@ -3029,24 +3035,25 @@ export const EditorScreen: React.FC<Props> = ({
             </>
           )}
         </section>
-      </div>
+        </div>
 
-      {/* Bottom 7-Icon Dock (hidden while mobile keyboard is open to maximize typing space) */}
-      {!keyboardOpen && (
-        <nav className="editor-dock">
-          {dockTools.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`dock-btn ${activeTool === t.id ? 'active' : ''}`}
-              onClick={() => setActiveTool(t.id)}
-            >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </nav>
-      )}
+        {/* Bottom 7-Icon Dock on Mobile / Left Vertical Tool Rail on Desktop */}
+        {!keyboardOpen && (
+          <nav className="editor-dock">
+            {dockTools.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`dock-btn ${activeTool === t.id ? 'active' : ''}`}
+                onClick={() => setActiveTool(t.id)}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+      </div>
 
       {/* Timeline Sheet Modal */}
       {showTimelineModal && (
@@ -3068,53 +3075,55 @@ export const EditorScreen: React.FC<Props> = ({
                 />
               </div>
             </div>
-            <div className="ui-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700 }}>Track 1 — Main Video / Photo</div>
-                <div style={{ fontSize: 11.5, color: '#6e6367' }}>{project.mainMedia.name}</div>
-              </div>
-              {(project.mainMedia.type === 'image' || project.mainMedia.type === 'slideshow') && (
-            <div className="ui-field">
-              <label>Photo Motion (Ken Burns)</label>
-              <div className="ui-pill-row">
-                {(
-                  [
-                    { id: 'none', label: 'Static' },
-                    { id: 'zoom-in', label: 'Zoom In' },
-                    { id: 'zoom-out', label: 'Zoom Out' },
-                    { id: 'pan', label: 'Slow Pan' },
-                  ] as const
-                ).map((kb) => (
+            <div className="ui-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>Track 1 — Main Video / Photo</div>
+                  <div style={{ fontSize: 11.5, color: '#6e6367' }}>{project.mainMedia.name}</div>
+                </div>
+                {project.mainMedia.type === 'video' && (
                   <button
-                    key={kb.id}
                     type="button"
-                    className={`ui-pill ${project.mainMedia.kenBurns === kb.id ? 'active' : ''}`}
+                    className={`ui-pill ${!project.mainMedia.muted ? 'active' : ''}`}
                     onClick={() =>
                       onChange((p) => ({
                         ...p,
-                        mainMedia: { ...p.mainMedia, kenBurns: kb.id },
+                        mainMedia: { ...p.mainMedia, muted: !p.mainMedia.muted },
                       }))
                     }
                   >
-                    {kb.label}
+                    {project.mainMedia.muted ? 'Muted' : 'Audio ON'}
                   </button>
-                ))}
+                )}
               </div>
-            </div>
-          )}
-          {project.mainMedia.type === 'video' && (
-                <button
-                  type="button"
-                  className={`ui-pill ${!project.mainMedia.muted ? 'active' : ''}`}
-                  onClick={() =>
-                    onChange((p) => ({
-                      ...p,
-                      mainMedia: { ...p.mainMedia, muted: !p.mainMedia.muted },
-                    }))
-                  }
-                >
-                  {project.mainMedia.muted ? 'Muted' : 'Audio ON'}
-                </button>
+              {(project.mainMedia.type === 'image' || project.mainMedia.type === 'slideshow') && (
+                <div className="ui-field" style={{ marginBottom: 0 }}>
+                  <label>Photo Motion (Ken Burns)</label>
+                  <div className="ui-pill-row">
+                    {(
+                      [
+                        { id: 'none', label: 'Static' },
+                        { id: 'zoom-in', label: 'Zoom In' },
+                        { id: 'zoom-out', label: 'Zoom Out' },
+                        { id: 'pan', label: 'Slow Pan' },
+                      ] as const
+                    ).map((kb) => (
+                      <button
+                        key={kb.id}
+                        type="button"
+                        className={`ui-pill ${project.mainMedia.kenBurns === kb.id ? 'active' : ''}`}
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            mainMedia: { ...p.mainMedia, kenBurns: kb.id },
+                          }))
+                        }
+                      >
+                        {kb.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
             <div className="ui-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>

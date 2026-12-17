@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Folder, Heart, Home, LayoutGrid, Plus, X } from 'lucide-react';
+import { Folder, Heart, Home, LayoutGrid, Plus, Settings, Sparkles, X } from 'lucide-react';
 import { EditorScreen } from './components/EditorScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/LibraryScreens';
@@ -928,91 +928,205 @@ export default function App() {
         style={{ display: 'none' }}
       />
 
-      {screen === 'home' && (
-        <HomeScreen
-          categories={categories}
-          collections={collections}
-          variants={variants}
-          favourites={favourites}
-          recentProject={savedProjects[0] ?? null}
-          lastSyncedAt={remoteFeed?.lastSyncedAt ?? null}
-          isSyncingTemplates={isSyncingTemplates}
-          updateAvailable={updateAvailable}
-          announcementText={
-            remoteConfig?.announcementEnabled ? remoteConfig.announcementText : null
-          }
-          announcementColor={remoteConfig?.announcementColor}
-          onSyncTemplates={() => void runTemplateSync(true)}
-          onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
-          onResumeProject={handleOpenSavedProject}
-          onToggleFavourite={handleToggleFavourite}
-          onOpenTheme={(id, title) => {
-            setThemeView({ id, title });
-            setScreen('theme-detail');
-          }}
-          onSelectVariant={handleSelectVariant}
-          onOpenDrawer={() => setShowDrawer(true)}
-        />
-      )}
+      {screen !== 'editor' && (
+        <div className="studio-shell-body">
+          <aside className="desktop-sidebar">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="sidebar-brand">
+                <div className="sidebar-brand-mark">NB</div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.2 }}>News Banno Pro</div>
+                  <div style={{ fontSize: 11, color: '#6e6367' }}>Broadcast Video Studio</div>
+                </div>
+              </div>
 
-      {screen === 'theme-detail' && (
-        <ThemeDetailScreen
-          themeId={themeView.id}
-          title={themeView.title}
-          variants={variants}
-          favourites={favourites}
-          onBack={() => setScreen('home')}
-          onToggleFavourite={handleToggleFavourite}
-          onSelectVariant={handleSelectVariant}
-        />
-      )}
+              <button
+                type="button"
+                className="sidebar-create-btn"
+                onClick={() => {
+                  setProject(applyBrandDefaults(createProjectFromVariant()));
+                  setElapsedSeconds(0);
+                  setIsPlaying(true);
+                  setScreen('editor');
+                }}
+              >
+                <Plus size={18} /> Create New Bulletin
+              </button>
 
-      {screen === 'projects' && (
-        <ProjectsScreen
-          projects={savedProjects}
-          onOpenProject={handleOpenSavedProject}
-          onDuplicateProject={handleDuplicateProject}
-          onDeleteProject={handleDeleteProject}
-          onCreateNew={() => {
-            setProject(applyBrandDefaults(createProjectFromVariant()));
-            setScreen('editor');
-          }}
-          onOpenDrawer={() => setShowDrawer(true)}
-        />
-      )}
+              <nav className="sidebar-nav-list">
+                <button
+                  type="button"
+                  className={`sidebar-nav-btn ${screen === 'home' ? 'active' : ''}`}
+                  onClick={() => setScreen('home')}
+                >
+                  <Home size={18} />
+                  <span>Home & Templates</span>
+                </button>
+                <button
+                  type="button"
+                  className={`sidebar-nav-btn ${screen === 'projects' ? 'active' : ''}`}
+                  onClick={() => setScreen('projects')}
+                >
+                  <Folder size={18} />
+                  <span>Saved Projects ({savedProjects.length})</span>
+                </button>
+                <button
+                  type="button"
+                  className={`sidebar-nav-btn ${screen === 'favourites' ? 'active' : ''}`}
+                  onClick={() => setScreen('favourites')}
+                >
+                  <Heart size={18} />
+                  <span>Favourites ({favourites.length})</span>
+                </button>
+                <button
+                  type="button"
+                  className={`sidebar-nav-btn ${screen === 'frames' ? 'active' : ''}`}
+                  onClick={() => setScreen('frames')}
+                >
+                  <LayoutGrid size={18} />
+                  <span>My Custom Frames</span>
+                </button>
+                <button
+                  type="button"
+                  className={`sidebar-nav-btn ${screen === 'theme-detail' ? 'active' : ''}`}
+                  onClick={() => {
+                    setThemeView({ id: 'theme-41', title: 'Theme-41' });
+                    setScreen('theme-detail');
+                  }}
+                >
+                  <Sparkles size={18} />
+                  <span>Theme-41 Layouts</span>
+                </button>
+              </nav>
+            </div>
 
-      {screen === 'favourites' && (
-        <FavouritesScreen
-          variants={variants}
-          favourites={favourites}
-          onToggleFavourite={handleToggleFavourite}
-          onSelectVariant={handleSelectVariant}
-          onOpenDrawer={() => setShowDrawer(true)}
-        />
-      )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div
+                style={{
+                  background: '#faf4f6',
+                  border: '1px solid var(--border)',
+                  borderRadius: 11,
+                  padding: '10px 11px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontWeight: 800, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {authUser.name}
+                  </div>
+                  <span
+                    style={{
+                      background: authUser.plan === 'pro' ? '#facc15' : '#e2e8f0',
+                      color: '#111827',
+                      fontSize: 9.5,
+                      fontWeight: 900,
+                      padding: '2px 6px',
+                      borderRadius: 999,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {authUser.plan.toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11, color: '#6e6367', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {authUser.email}
+                </div>
+              </div>
 
-      {screen === 'frames' && (
-        <MyFramesScreen
-          frames={customFrames}
-          onUploadFrame={(file) => {
-            const item: CustomFrameItem = {
-              id: `fr-${Date.now()}`,
-              name: file.name,
-              url: URL.createObjectURL(file),
-              createdAt: Date.now(),
-            };
-            setCustomFrames((prev) => [item, ...prev]);
-            showToast('Frame uploaded');
-          }}
-          onUseFrame={(fr) => {
-            const next = createProjectFromVariant();
-            next.frameOverlayUrl = fr.url;
-            setProject(next);
-            setScreen('editor');
-          }}
-          onDeleteFrame={(id) => setCustomFrames((prev) => prev.filter((f) => f.id !== id))}
-          onOpenDrawer={() => setShowDrawer(true)}
-        />
+              <button type="button" className="ui-btn" style={{ width: '100%' }} onClick={() => setShowDrawer(true)}>
+                <Settings size={15} /> Studio Settings & Sync
+              </button>
+            </div>
+          </aside>
+
+          <main className="main-stage">
+            {screen === 'home' && (
+              <HomeScreen
+                categories={categories}
+                collections={collections}
+                variants={variants}
+                favourites={favourites}
+                recentProject={savedProjects[0] ?? null}
+                lastSyncedAt={remoteFeed?.lastSyncedAt ?? null}
+                isSyncingTemplates={isSyncingTemplates}
+                updateAvailable={updateAvailable}
+                announcementText={
+                  remoteConfig?.announcementEnabled ? remoteConfig.announcementText : null
+                }
+                announcementColor={remoteConfig?.announcementColor}
+                onSyncTemplates={() => void runTemplateSync(true)}
+                onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
+                onResumeProject={handleOpenSavedProject}
+                onToggleFavourite={handleToggleFavourite}
+                onOpenTheme={(id, title) => {
+                  setThemeView({ id, title });
+                  setScreen('theme-detail');
+                }}
+                onSelectVariant={handleSelectVariant}
+                onOpenDrawer={() => setShowDrawer(true)}
+              />
+            )}
+
+            {screen === 'theme-detail' && (
+              <ThemeDetailScreen
+                themeId={themeView.id}
+                title={themeView.title}
+                variants={variants}
+                favourites={favourites}
+                onBack={() => setScreen('home')}
+                onToggleFavourite={handleToggleFavourite}
+                onSelectVariant={handleSelectVariant}
+              />
+            )}
+
+            {screen === 'projects' && (
+              <ProjectsScreen
+                projects={savedProjects}
+                onOpenProject={handleOpenSavedProject}
+                onDuplicateProject={handleDuplicateProject}
+                onDeleteProject={handleDeleteProject}
+                onCreateNew={() => {
+                  setProject(applyBrandDefaults(createProjectFromVariant()));
+                  setScreen('editor');
+                }}
+                onOpenDrawer={() => setShowDrawer(true)}
+              />
+            )}
+
+            {screen === 'favourites' && (
+              <FavouritesScreen
+                variants={variants}
+                favourites={favourites}
+                onToggleFavourite={handleToggleFavourite}
+                onSelectVariant={handleSelectVariant}
+                onOpenDrawer={() => setShowDrawer(true)}
+              />
+            )}
+
+            {screen === 'frames' && (
+              <MyFramesScreen
+                frames={customFrames}
+                onUploadFrame={(file) => {
+                  const item: CustomFrameItem = {
+                    id: `fr-${Date.now()}`,
+                    name: file.name,
+                    url: URL.createObjectURL(file),
+                    createdAt: Date.now(),
+                  };
+                  setCustomFrames((prev) => [item, ...prev]);
+                  showToast('Frame uploaded');
+                }}
+                onUseFrame={(fr) => {
+                  const next = createProjectFromVariant();
+                  next.frameOverlayUrl = fr.url;
+                  setProject(next);
+                  setScreen('editor');
+                }}
+                onDeleteFrame={(id) => setCustomFrames((prev) => prev.filter((f) => f.id !== id))}
+                onOpenDrawer={() => setShowDrawer(true)}
+              />
+            )}
+          </main>
+        </div>
       )}
 
       {screen === 'editor' && (

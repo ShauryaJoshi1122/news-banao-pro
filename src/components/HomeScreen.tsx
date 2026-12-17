@@ -2,17 +2,47 @@ import React, { useState } from 'react';
 import {
   ChevronRight,
   Clock,
+  CloudSun,
+  Cpu,
+  Flame,
+  GraduationCap,
   Heart,
+  Image,
   LayoutGrid,
   Menu,
+  MoonStar,
+  Newspaper,
   RefreshCw,
   Search,
   Shapes,
+  Siren,
+  Smartphone,
   Sparkles,
+  Sun,
+  TrendingUp,
+  Trophy,
+  Vote,
   X,
 } from 'lucide-react';
 import { STOCK_SCENES } from '../templates/stockScenes';
 import { NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
+
+const CATEGORY_VISUALS: Record<string, { bg: string; color: string; icon: React.ReactNode }> = {
+  news: { bg: '#fee2e2', color: '#b91c1c', icon: <Newspaper size={18} /> },
+  festivals: { bg: '#fef3c7', color: '#b45309', icon: <Sparkles size={18} /> },
+  shorts: { bg: '#ede9fe', color: '#6d28d9', icon: <Smartphone size={18} /> },
+  sports: { bg: '#dcfce7', color: '#15803d', icon: <Trophy size={18} /> },
+  thumbnail: { bg: '#dbeafe', color: '#1d4ed8', icon: <Image size={18} /> },
+  election: { bg: '#ffedd5', color: '#c2410c', icon: <Vote size={18} /> },
+  weather: { bg: '#e0f2fe', color: '#0369a1', icon: <CloudSun size={18} /> },
+  astrology: { bg: '#fae8ff', color: '#a21caf', icon: <MoonStar size={18} /> },
+  business: { bg: '#ecfdf5', color: '#047857', icon: <TrendingUp size={18} /> },
+  crime: { bg: '#ffe4e6', color: '#be123c', icon: <Siren size={18} /> },
+  education: { bg: '#fef9c3', color: '#a16207', icon: <GraduationCap size={18} /> },
+  tech: { bg: '#e0e7ff', color: '#4338ca', icon: <Cpu size={18} /> },
+  viral: { bg: '#ffedd5', color: '#ea580c', icon: <Flame size={18} /> },
+  devotional: { bg: '#fef3c7', color: '#92400e', icon: <Sun size={18} /> },
+};
 
 interface Props {
   categories: NewsCategory[];
@@ -76,10 +106,28 @@ export const HomeScreen: React.FC<Props> = ({
   return (
     <>
       <header className="nb-header">
-        <button type="button" className="icon-btn" onClick={onOpenDrawer} aria-label="Menu">
+        <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer} aria-label="Menu">
           <Menu size={22} />
         </button>
-        <div className="nb-header-title">News Banno Pro</div>
+        <div className="nb-header-title">
+          <span>News Banno Pro</span>
+          <span
+            className="desktop-only-flex"
+            style={{
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 11,
+              fontWeight: 700,
+              color: '#166534',
+              background: '#dcfce7',
+              padding: '3px 9px',
+              borderRadius: 999,
+            }}
+          >
+            <span style={{ width: 6, height: 6, borderRadius: 999, background: '#16a34a' }} />
+            Studio Ready
+          </span>
+        </div>
         <button
           type="button"
           className="icon-btn"
@@ -97,6 +145,7 @@ export const HomeScreen: React.FC<Props> = ({
       </header>
 
       <div className="scroll-body">
+        <div className="scroll-inner">
         {updateAvailable && (
           <div
             className="ui-card"
@@ -268,20 +317,26 @@ export const HomeScreen: React.FC<Props> = ({
         </div>
 
         <div className="cat-grid">
-          {filteredCategories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              className="cat-card"
-              onClick={() => onOpenTheme(cat.themeId, cat.label)}
-            >
-              <div className="cat-thumb">
-                <Shapes size={20} />
-              </div>
-              <span className="cat-name">{cat.label}</span>
-              <ChevronRight size={16} color="#8f8488" />
-            </button>
-          ))}
+          {filteredCategories.map((cat) => {
+            const vis = CATEGORY_VISUALS[cat.id];
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                className="cat-card"
+                onClick={() => onOpenTheme(cat.themeId, cat.label)}
+              >
+                <div
+                  className="cat-thumb"
+                  style={vis ? { background: vis.bg, color: vis.color } : undefined}
+                >
+                  {vis ? vis.icon : <Shapes size={18} />}
+                </div>
+                <span className="cat-name">{cat.label}</span>
+                <ChevronRight size={16} color="#8f8488" />
+              </button>
+            );
+          })}
         </div>
 
         {!q && (
@@ -308,6 +363,7 @@ export const HomeScreen: React.FC<Props> = ({
                     <Sparkles size={14} />
                   </span>
                   <span>{col.title}</span>
+                  <span className="section-subbadge">{col.badge}</span>
                 </div>
                 <button
                   type="button"
@@ -349,18 +405,28 @@ export const HomeScreen: React.FC<Props> = ({
                         onClick={() => onSelectVariant(item)}
                       >
                         {item.sceneKey && (
-                          <img
-                            src={STOCK_SCENES[item.sceneKey]}
-                            alt=""
-                            style={{
-                              position: 'absolute',
-                              inset: 0,
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover',
-                              opacity: 0.9,
-                            }}
-                          />
+                          <>
+                            <img
+                              src={STOCK_SCENES[item.sceneKey]}
+                              alt=""
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                opacity: 0.92,
+                              }}
+                            />
+                            <div
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                background:
+                                  'linear-gradient(180deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.06) 50%, rgba(0,0,0,0.58) 100%)',
+                              }}
+                            />
+                          </>
                         )}
                         <div
                           style={{
@@ -418,6 +484,7 @@ export const HomeScreen: React.FC<Props> = ({
             </div>
           );
         })}
+        </div>
       </div>
     </>
   );

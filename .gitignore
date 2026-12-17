@@ -4,6 +4,7 @@ release/
 .DS_Store
 *.log
 *.apk
+*.exe
 android/.gradle/
 android/build/
 android/app/build/

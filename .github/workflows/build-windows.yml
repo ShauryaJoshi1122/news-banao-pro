@@ -1,11 +1,17 @@
 name: Build Windows App
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -13,10 +19,30 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+
+      - name: Configure hoisted node_modules for electron-builder
+        run: pnpm config set node-linker hoisted
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm run win:setup
       - run: pnpm run win:dist
+
+      - name: List built EXE files
+        shell: pwsh
+        run: Get-ChildItem release/*.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: news-banno-pro-windows
           path: release/*.exe
+          retention-days: 30
+
+      - name: Upload Windows EXE to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-windows
+          name: News Banno Pro — Latest Windows EXE
+          files: release/*.exe
+          prerelease: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

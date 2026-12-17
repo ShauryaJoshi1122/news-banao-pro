@@ -1,12 +1,30 @@
 import React, { useState } from 'react';
-import { ChevronRight, Clock, Heart, LayoutGrid, Menu, Search, Shapes, Sparkles, X } from 'lucide-react';
-import { NEWS_CATEGORIES, THEME_COLLECTIONS, THEME_VARIANTS } from '../templates/presets';
+import {
+  ChevronRight,
+  Clock,
+  Heart,
+  LayoutGrid,
+  Menu,
+  RefreshCw,
+  Search,
+  Shapes,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { STOCK_SCENES } from '../templates/stockScenes';
-import { NewsProjectState, ThemeVariantItem } from '../types';
+import { NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
 
 interface Props {
+  categories: NewsCategory[];
+  collections: { id: string; title: string; badge: string }[];
+  variants: ThemeVariantItem[];
   favourites: string[];
   recentProject: NewsProjectState | null;
+  lastSyncedAt: number | null;
+  isSyncingTemplates: boolean;
+  updateAvailable: boolean;
+  onSyncTemplates: () => void;
+  onApplyAppUpdate: () => void;
   onResumeProject: (proj: NewsProjectState) => void;
   onToggleFavourite: (id: string) => void;
   onOpenTheme: (themeId: string, title: string) => void;
@@ -15,8 +33,16 @@ interface Props {
 }
 
 export const HomeScreen: React.FC<Props> = ({
+  categories,
+  collections,
+  variants,
   favourites,
   recentProject,
+  lastSyncedAt,
+  isSyncingTemplates,
+  updateAvailable,
+  onSyncTemplates,
+  onApplyAppUpdate,
   onResumeProject,
   onToggleFavourite,
   onOpenTheme,
@@ -28,20 +54,20 @@ export const HomeScreen: React.FC<Props> = ({
 
   const q = searchQuery.trim().toLowerCase();
   const filteredCategories = q
-    ? NEWS_CATEGORIES.filter((c) => c.label.toLowerCase().includes(q))
+    ? categories.filter((c) => c.label.toLowerCase().includes(q))
     : showAllCategories
-      ? NEWS_CATEGORIES
-      : NEWS_CATEGORIES.slice(0, 8);
+      ? categories
+      : categories.slice(0, 8);
 
   const filteredVariants = q
-    ? THEME_VARIANTS.filter(
+    ? variants.filter(
         (v) =>
           v.title.toLowerCase().includes(q) ||
           v.subtitle.toLowerCase().includes(q) ||
           v.category.toLowerCase().includes(q) ||
           v.topHeadline.toLowerCase().includes(q)
       )
-    : THEME_VARIANTS;
+    : variants;
 
   return (
     <>
@@ -50,10 +76,50 @@ export const HomeScreen: React.FC<Props> = ({
           <Menu size={22} />
         </button>
         <div className="nb-header-title">News Banno Pro</div>
-        <div style={{ width: 36 }} />
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onSyncTemplates}
+          title="Refresh templates now"
+          aria-label="Refresh templates"
+        >
+          <RefreshCw
+            size={18}
+            style={{
+              animation: isSyncingTemplates ? 'spin 0.9s linear infinite' : undefined,
+            }}
+          />
+        </button>
       </header>
 
       <div className="scroll-body">
+        {updateAvailable && (
+          <div
+            className="ui-card"
+            style={{
+              background: '#7e2d40',
+              color: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginBottom: 10,
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+              New app update available! Update directly without APK.
+            </div>
+            <button
+              type="button"
+              className="soft-pill-btn"
+              style={{ background: '#ffffff', color: '#7e2d40', padding: '5px 12px', flexShrink: 0 }}
+              onClick={onApplyAppUpdate}
+            >
+              Update Now
+            </button>
+          </div>
+        )}
+
         {/* Quick Search Bar */}
         <div
           style={{
@@ -94,6 +160,27 @@ export const HomeScreen: React.FC<Props> = ({
             </button>
           )}
         </div>
+
+        {!q && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 11,
+              color: '#6e6367',
+              marginBottom: 10,
+              padding: '0 2px',
+            }}
+          >
+            <span>
+              {variants.length} templates • Auto-refreshes every 1h
+              {lastSyncedAt
+                ? ` • Synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : ''}
+            </span>
+          </div>
+        )}
 
         {/* Quick Resume Last Draft on Mobile */}
         {!q && recentProject && (
@@ -184,13 +271,13 @@ export const HomeScreen: React.FC<Props> = ({
               className="soft-pill-btn"
               onClick={() => setShowAllCategories((v) => !v)}
             >
-              {showAllCategories ? 'Show Less' : `See All ${NEWS_CATEGORIES.length}`}
+              {showAllCategories ? 'Show Less' : `See All ${categories.length}`}
             </button>
           </div>
         )}
 
         {/* Theme Sections (Theme 53, Theme-41, Festival & Frames) */}
-        {THEME_COLLECTIONS.map((col) => {
+        {collections.map((col) => {
           const items = filteredVariants.filter((v) => v.themeId === col.id);
           if (q && items.length === 0) return null;
           return (

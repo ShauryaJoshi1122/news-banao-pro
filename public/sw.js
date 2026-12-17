@@ -1,8 +1,13 @@
-const CACHE_NAME = 'news-banao-pro-v1';
+const CACHE_NAME = 'news-banao-pro-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/index.html', '/icon.svg', '/manifest.webmanifest']))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll(['./', './index.html', './icon.svg', './manifest.webmanifest'])
+      )
+      .catch(() => {})
   );
   self.skipWaiting();
 });
@@ -18,7 +23,41 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+
+  // Never serve stale version or template feed files
+  if (url.pathname.endsWith('version.json') || url.pathname.endsWith('templates-feed.json')) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+    return;
+  }
+
+  // Network-first for HTML navigation so OTA updates apply immediately
+  if (event.request.mode === 'navigate' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Cache-first with background refresh for static assets
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request)
+        .then((res) => {
+          if (res.ok && url.origin === self.location.origin) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => cached);
+      return cached || networkFetch;
+    })
   );
 });

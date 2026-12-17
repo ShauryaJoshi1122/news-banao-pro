@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Heart } from 'lucide-react';
 import { STOCK_SCENES } from '../templates/stockScenes';
-import { THEME_VARIANTS } from '../templates/presets';
 import { AspectRatio, ThemeVariantItem } from '../types';
 
 interface Props {
   themeId: string;
   title: string;
+  variants: ThemeVariantItem[];
   favourites: string[];
   onBack: () => void;
   onToggleFavourite: (id: string) => void;
@@ -328,14 +328,15 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
 export const ThemeDetailScreen: React.FC<Props> = ({
   themeId,
   title,
+  variants,
   favourites,
   onBack,
   onToggleFavourite,
   onSelectVariant,
 }) => {
   const [ratioFilter, setRatioFilter] = useState<'ALL' | AspectRatio>('ALL');
-  const items = THEME_VARIANTS.filter((v) => v.themeId === themeId);
-  const baseList = items.length > 0 ? items : THEME_VARIANTS;
+  const items = variants.filter((v) => v.themeId === themeId);
+  const baseList = items.length > 0 ? items : variants;
   const displayList =
     ratioFilter === 'ALL' ? baseList : baseList.filter((v) => v.aspectRatio === ratioFilter);
 

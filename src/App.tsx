@@ -7,6 +7,16 @@ import { ThemeDetailScreen } from './components/ThemeDetailScreen';
 import { BroadcastAudioMixer } from './engine/audioMixer';
 import { RenderMediaSources, renderNewsFrame } from './engine/canvasRenderer';
 import {
+  applyAppUpdate,
+  checkForAppUpdate,
+  getLocalBuildId,
+  loadCachedRemoteFeed,
+  mergeWithBundledTemplates,
+  ONE_HOUR_MS,
+  RemoteTemplatesFeed,
+  syncRemoteTemplates,
+} from './engine/liveSync';
+import {
   CATEGORY_SAMPLE_HEADLINES,
   createProjectFromVariant,
   RESOLUTION_MAP,
@@ -16,6 +26,7 @@ import { AppScreen, CustomFrameItem, EditableTarget, NewsProjectState, ThemeVari
 const PROJECTS_KEY = 'news-banno-projects-v2';
 const FAVS_KEY = 'news-banno-favs-v2';
 const BRAND_DEFAULTS_KEY = 'news-banno-brand-v1';
+const AUTO_OTA_KEY = 'news-banno-auto-ota-v1';
 
 export default function App() {
   const [screen, setScreen] = useState<AppScreen>('home');
@@ -42,6 +53,19 @@ export default function App() {
     }
   });
   const [customFrames, setCustomFrames] = useState<CustomFrameItem[]>([]);
+  const [remoteFeed, setRemoteFeed] = useState<RemoteTemplatesFeed | null>(() =>
+    loadCachedRemoteFeed()
+  );
+  const [isSyncingTemplates, setIsSyncingTemplates] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [remoteLiveUrl, setRemoteLiveUrl] = useState<string | undefined>(undefined);
+  const [autoOtaEnabled, setAutoOtaEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_OTA_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -88,6 +112,65 @@ export default function App() {
     setToast(msg);
     window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
   }, []);
+
+  const { categories, collections, variants } = mergeWithBundledTemplates(remoteFeed);
+
+  const runTemplateSync = useCallback(
+    async (force = false) => {
+      setIsSyncingTemplates(true);
+      try {
+        const res = await syncRemoteTemplates(force);
+        if (res.feed) setRemoteFeed(res.feed);
+        if (force) {
+          showToast(res.updated ? 'Templates refreshed!' : 'Templates already up to date');
+        }
+      } finally {
+        setIsSyncingTemplates(false);
+      }
+    },
+    [showToast]
+  );
+
+  const runAppUpdateCheck = useCallback(
+    async (manual = false) => {
+      const { hasUpdate, remote } = await checkForAppUpdate();
+      if (hasUpdate && remote) {
+        setUpdateAvailable(true);
+        setRemoteLiveUrl(remote.liveUrl);
+        if (autoOtaEnabled || manual) {
+          showToast('New update found — updating app...');
+          window.setTimeout(() => {
+            void applyAppUpdate(remote.liveUrl);
+          }, 900);
+        }
+      } else if (manual) {
+        showToast('App is up to date');
+      }
+    },
+    [autoOtaEnabled, showToast]
+  );
+
+  // Sync templates on startup, every 1 hour, and when returning to the app
+  useEffect(() => {
+    void runTemplateSync(false);
+    void runAppUpdateCheck(false);
+
+    const timer = window.setInterval(() => {
+      void runTemplateSync(false);
+      void runAppUpdateCheck(false);
+    }, ONE_HOUR_MS);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runTemplateSync(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [runTemplateSync, runAppUpdateCheck]);
 
   const applyBrandDefaults = useCallback((base: NewsProjectState): NewsProjectState => {
     try {
@@ -744,8 +827,16 @@ export default function App() {
 
       {screen === 'home' && (
         <HomeScreen
+          categories={categories}
+          collections={collections}
+          variants={variants}
           favourites={favourites}
           recentProject={savedProjects[0] ?? null}
+          lastSyncedAt={remoteFeed?.lastSyncedAt ?? null}
+          isSyncingTemplates={isSyncingTemplates}
+          updateAvailable={updateAvailable}
+          onSyncTemplates={() => void runTemplateSync(true)}
+          onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
           onResumeProject={handleOpenSavedProject}
           onToggleFavourite={handleToggleFavourite}
           onOpenTheme={(id, title) => {
@@ -761,6 +852,7 @@ export default function App() {
         <ThemeDetailScreen
           themeId={themeView.id}
           title={themeView.title}
+          variants={variants}
           favourites={favourites}
           onBack={() => setScreen('home')}
           onToggleFavourite={handleToggleFavourite}
@@ -784,6 +876,7 @@ export default function App() {
 
       {screen === 'favourites' && (
         <FavouritesScreen
+          variants={variants}
           favourites={favourites}
           onToggleFavourite={handleToggleFavourite}
           onSelectVariant={handleSelectVariant}
@@ -980,6 +1073,49 @@ export default function App() {
                     }}
                   />
                 </label>
+              </div>
+            </div>
+            <div className="ui-card">
+              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 6 }}>
+                Direct App & Template Updates
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                }}
+              >
+                <span style={{ fontSize: 12 }}>Auto-Update App Directly (No APK)</span>
+                <input
+                  type="checkbox"
+                  checked={autoOtaEnabled}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setAutoOtaEnabled(val);
+                    localStorage.setItem(AUTO_OTA_KEY, String(val));
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => void runAppUpdateCheck(true)}
+                >
+                  Check App Update
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => void runTemplateSync(true)}
+                >
+                  Refresh Templates (1h)
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: '#6e6367' }}>
+                Build: {getLocalBuildId().slice(0, 16) || 'dev'} • Templates sync every 1 hour
               </div>
             </div>
             <div className="ui-card" style={{ marginBottom: 0 }}>

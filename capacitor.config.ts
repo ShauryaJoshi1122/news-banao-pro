@@ -6,10 +6,11 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   android: {
     allowMixedContent: true,
-    backgroundColor: '#090d16',
+    backgroundColor: '#fdf8f9',
   },
   server: {
     androidScheme: 'https',
+    allowNavigation: ['shauryajoshi1122.github.io'],
   },
 };
 

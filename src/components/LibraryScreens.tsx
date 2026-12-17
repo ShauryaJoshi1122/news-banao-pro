@@ -1,6 +1,5 @@
 import React from 'react';
 import { Copy, FolderOpen, Frame, Heart, Menu, Plus, Trash2 } from 'lucide-react';
-import { THEME_VARIANTS } from '../templates/presets';
 import { CustomFrameItem, NewsProjectState, ThemeVariantItem } from '../types';
 import { LayoutMiniPreview } from './ThemeDetailScreen';
 
@@ -79,12 +78,13 @@ export const ProjectsScreen: React.FC<{
 );
 
 export const FavouritesScreen: React.FC<{
+  variants: ThemeVariantItem[];
   favourites: string[];
   onToggleFavourite: (id: string) => void;
   onSelectVariant: (v: ThemeVariantItem) => void;
   onOpenDrawer: () => void;
-}> = ({ favourites, onToggleFavourite, onSelectVariant, onOpenDrawer }) => {
-  const favItems = THEME_VARIANTS.filter((v) => favourites.includes(v.id));
+}> = ({ variants, favourites, onToggleFavourite, onSelectVariant, onOpenDrawer }) => {
+  const favItems = variants.filter((v) => favourites.includes(v.id));
   return (
     <>
       <header className="nb-header">

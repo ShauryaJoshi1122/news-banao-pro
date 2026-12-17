@@ -1,0 +1,25 @@
+{
+  "version": "2026.12.17.1",
+  "refreshIntervalMinutes": 60,
+  "collections": [],
+  "categories": [],
+  "templates": [
+    {
+      "id": "live-breaking-express",
+      "themeId": "theme-41",
+      "title": "Live Express Breaking",
+      "subtitle": "Auto-Synced Live Breaking Desk + Ticker",
+      "category": "NEWS",
+      "aspectRatio": "16:9",
+      "layoutVariant": "standard",
+      "accentColor": "#dc2626",
+      "bannerBg": "#090d16",
+      "frameStyle": "news-red",
+      "sceneKey": "anchor-studio",
+      "badgeLabel": "LIVE EXPRESS",
+      "topHeadline": "LIVE DESK • ताज़ा और सबसे तेज़ खबरें 24x7",
+      "bottomHeadline": "इस वक्त की सबसे बड़ी खबर: देखिए ग्राउंड से सीधी रिपोर्ट",
+      "previewBg": "linear-gradient(135deg, #dc2626, #090d16)"
+    }
+  ]
+}

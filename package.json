@@ -10,7 +10,7 @@
     "cap:sync": "pnpm build && pnpm exec cap sync android",
     "win:setup": "pnpm add -D --allow-build=electron --allow-build=electron-builder --allow-build=electron-winstaller --allow-build=7zip-bin --allow-build=app-builder-bin electron electron-builder",
     "win:pack": "pnpm build && electron-builder --config electron-builder.json --win --dir",
-    "win:dist": "pnpm build && electron-builder --config electron-builder.json --win"
+    "win:dist": "pnpm build && electron-builder --config electron-builder.json --win --publish never"
   },
   "keywords": [],
   "author": "",

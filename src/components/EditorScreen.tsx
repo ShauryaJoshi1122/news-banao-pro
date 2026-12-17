@@ -2978,7 +2978,17 @@ export const EditorScreen: React.FC<Props> = ({
               <div className="ui-field">
                 <label>Border Style</label>
                 <div className="ui-pill-row">
-                  {(['none', 'gold-festive', 'news-red', 'studio-border'] as const).map((fs) => (
+                  {(
+                    [
+                      'none',
+                      'news-red',
+                      'prime-gold',
+                      'express-yellow',
+                      'gold-festive',
+                      'tricolor-republic',
+                      'studio-border',
+                    ] as const
+                  ).map((fs) => (
                     <button
                       key={fs}
                       type="button"

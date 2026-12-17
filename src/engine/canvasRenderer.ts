@@ -91,7 +91,12 @@ export function getCanvasLayoutBoxes(
   const H = dims.height;
   const isPortrait = H > W;
 
-  const framePad = project.frameStyle === 'gold-festive' ? Math.round(W * 0.03) : 0;
+  const framePad =
+    project.frameStyle === 'gold-festive' || project.frameStyle === 'tricolor-republic'
+      ? Math.round(W * 0.026)
+      : project.frameStyle !== 'none'
+        ? Math.round(W * 0.014)
+        : 0;
   const tickerH = project.ticker.enabled ? Math.round(H * (isPortrait ? 0.048 : 0.075)) : 0;
   const topBarH = project.topBar.enabled ? Math.round(H * (isPortrait ? 0.068 : 0.088)) : 0;
   const lBandW = project.lBand.enabled ? Math.round(W * (isPortrait ? 0.27 : 0.23)) : 0;
@@ -552,8 +557,33 @@ function drawDecorativeFrame(
       H - Math.round(H * 0.07)
     );
   } else if (style === 'news-red') {
-    ctx.strokeStyle = '#7e2d40';
+    ctx.strokeStyle = '#991b1b';
     ctx.lineWidth = Math.round(Math.min(W, H) * 0.026);
+    ctx.strokeRect(0, 0, W, H);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(Math.round(W * 0.015), Math.round(H * 0.02), W - Math.round(W * 0.03), H - Math.round(H * 0.04));
+  } else if (style === 'prime-gold') {
+    ctx.strokeStyle = '#0a1633';
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.028);
+    ctx.strokeRect(0, 0, W, H);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(Math.round(W * 0.016), Math.round(H * 0.022), W - Math.round(W * 0.032), H - Math.round(H * 0.044));
+  } else if (style === 'express-yellow') {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.028);
+    ctx.strokeRect(0, 0, W, H);
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(Math.round(W * 0.016), Math.round(H * 0.022), W - Math.round(W * 0.032), H - Math.round(H * 0.044));
+  } else if (style === 'tricolor-republic') {
+    const triGrad = ctx.createLinearGradient(0, 0, 0, H);
+    triGrad.addColorStop(0, '#f97316');
+    triGrad.addColorStop(0.5, '#f8fafc');
+    triGrad.addColorStop(1, '#16a34a');
+    ctx.strokeStyle = triGrad;
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.03);
     ctx.strokeRect(0, 0, W, H);
   } else if (style === 'studio-border') {
     ctx.strokeStyle = '#e2e8f0';

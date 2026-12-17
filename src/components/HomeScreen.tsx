@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronRight, Clock, Heart, LayoutGrid, Menu, Search, Shapes, Sparkles, X } from 'lucide-react';
 import { NEWS_CATEGORIES, THEME_COLLECTIONS, THEME_VARIANTS } from '../templates/presets';
+import { STOCK_SCENES } from '../templates/stockScenes';
 import { NewsProjectState, ThemeVariantItem } from '../types';
 
 interface Props {
@@ -233,30 +234,52 @@ export const HomeScreen: React.FC<Props> = ({
 
                       <div
                         className="theme-card-v-inner"
-                        style={{ background: item.previewBg }}
+                        style={{
+                          background: item.previewBg,
+                          position: 'relative',
+                          overflow: 'hidden',
+                        }}
                         onClick={() => onSelectVariant(item)}
                       >
+                        {item.sceneKey && (
+                          <img
+                            src={STOCK_SCENES[item.sceneKey]}
+                            alt=""
+                            style={{
+                              position: 'absolute',
+                              inset: 0,
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'cover',
+                              opacity: 0.9,
+                            }}
+                          />
+                        )}
                         <div
                           style={{
-                            background: 'rgba(255,255,255,0.92)',
+                            position: 'relative',
+                            zIndex: 1,
+                            background: 'rgba(255,255,255,0.94)',
                             color: '#111827',
                             padding: '5px 6px',
                             borderRadius: 5,
-                            fontSize: 9,
+                            fontSize: 8.5,
                             fontWeight: 900,
                             lineHeight: 1.25,
-                            marginRight: 22,
+                            marginRight: 24,
                           }}
                         >
-                          {item.topHeadline.slice(0, 42)}
+                          {item.topHeadline.slice(0, 40)}
                         </div>
 
                         <div
                           style={{
+                            position: 'relative',
+                            zIndex: 1,
                             alignSelf: 'flex-start',
-                            background: '#111827',
+                            background: 'rgba(17,24,39,0.88)',
                             color: '#facc15',
-                            fontSize: 8.5,
+                            fontSize: 8,
                             fontWeight: 800,
                             padding: '2px 6px',
                             borderRadius: 4,
@@ -267,16 +290,18 @@ export const HomeScreen: React.FC<Props> = ({
 
                         <div
                           style={{
+                            position: 'relative',
+                            zIndex: 1,
                             background: item.accentColor,
                             color: '#ffffff',
                             padding: '6px 7px',
                             borderRadius: 5,
-                            fontSize: 9,
+                            fontSize: 8.5,
                             fontWeight: 800,
                             lineHeight: 1.25,
                           }}
                         >
-                          {item.bottomHeadline.slice(0, 48)}
+                          {item.bottomHeadline.slice(0, 44)}
                         </div>
                       </div>
                     </div>

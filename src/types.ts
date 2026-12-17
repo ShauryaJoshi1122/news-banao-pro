@@ -1,3 +1,5 @@
+import type { SceneKey } from './templates/stockScenes';
+
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export type ResolutionPreset = '1280x720' | '1920x1080' | '720x1280' | '1080x1080';
@@ -156,7 +158,14 @@ export interface NewsProjectState {
   };
 
   frameOverlayUrl: string | null;
-  frameStyle: 'none' | 'gold-festive' | 'news-red' | 'studio-border';
+  frameStyle:
+    | 'none'
+    | 'gold-festive'
+    | 'news-red'
+    | 'studio-border'
+    | 'prime-gold'
+    | 'express-yellow'
+    | 'tricolor-republic';
 
   videoFilter: {
     preset: 'none' | 'crisp' | 'warm' | 'urgent' | 'bw';
@@ -252,6 +261,8 @@ export interface ThemeVariantItem {
   leftCaption?: string;
   rightCaption?: string;
   frameStyle?: NewsProjectState['frameStyle'];
+  sceneKey?: SceneKey;
+  pipSceneKey?: SceneKey;
   infoWidget?: { enabled: boolean; label: string; value: string; bgColor: string };
   lBand?: { enabled: boolean; side: 'left' | 'right'; title: string; items: string[] };
   previewBg: string;

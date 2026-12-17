@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Heart } from 'lucide-react';
+import { STOCK_SCENES } from '../templates/stockScenes';
 import { THEME_VARIANTS } from '../templates/presets';
 import { AspectRatio, ThemeVariantItem } from '../types';
 
@@ -14,8 +15,27 @@ interface Props {
 
 export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }) => {
   const v = item.layoutVariant;
+  const mainImg = item.sceneKey ? STOCK_SCENES[item.sceneKey] : null;
+  const pipImg = item.pipSceneKey ? STOCK_SCENES[item.pipSceneKey] : null;
+
+  const frameBorder =
+    item.frameStyle === 'gold-festive'
+      ? '3px solid #facc15'
+      : item.frameStyle === 'news-red'
+        ? '3px solid #991b1b'
+        : item.frameStyle === 'prime-gold'
+          ? '3px solid #f59e0b'
+          : item.frameStyle === 'express-yellow'
+            ? '3px solid #facc15'
+            : item.frameStyle === 'tricolor-republic'
+              ? '3px solid #f97316'
+              : 'none';
+
   return (
-    <div className="layout-tile-screen" style={{ background: item.previewBg }}>
+    <div
+      className="layout-tile-screen"
+      style={{ background: item.previewBg, border: frameBorder }}
+    >
       {/* Top strip */}
       <div
         style={{
@@ -26,20 +46,33 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          zIndex: 2,
         }}
       >
         <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {item.topHeadline.slice(0, 34)}
         </span>
+        <span
+          style={{
+            background: '#090d16',
+            padding: '1px 4px',
+            borderRadius: 3,
+            fontSize: 5.5,
+            marginLeft: 4,
+            flexShrink: 0,
+          }}
+        >
+          LOGO
+        </span>
       </div>
 
-      {/* Middle body matching screenshot 2 */}
-      <div style={{ flex: 1, padding: 4, display: 'flex', gap: 3, minHeight: 0 }}>
+      {/* Middle body with real visual scene */}
+      <div style={{ flex: 1, padding: 3, display: 'flex', gap: 3, minHeight: 0, position: 'relative' }}>
         {v === 'story-full' && (
           <div
             style={{
               flex: 1,
-              background: '#b91c1c',
+              background: `linear-gradient(135deg, ${item.accentColor}, #7f1d1d)`,
               borderRadius: 4,
               padding: 5,
               fontSize: 6.5,
@@ -58,34 +91,68 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
             <div
               style={{
                 flex: v === 'reporter-split' ? 0.65 : 1,
-                background: '#334155',
                 borderRadius: 3,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-end',
-                padding: 3,
+                overflow: 'hidden',
+                position: 'relative',
+                background: '#1e293b',
               }}
             >
+              {(pipImg || mainImg) && (
+                <img
+                  src={pipImg ?? mainImg!}
+                  alt=""
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              )}
               {v !== 'split-50' && (
-                <div style={{ background: '#dc2626', fontSize: 6, fontWeight: 800, padding: '1px 3px' }}>
-                  {v === 'dual-box' ? 'TYPE TEXT HERE' : 'NAME HERE'}
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: item.accentColor,
+                    fontSize: 5.8,
+                    fontWeight: 800,
+                    padding: '1px 3px',
+                    textAlign: 'center',
+                  }}
+                >
+                  {v === 'dual-box' ? item.leftCaption || 'TYPE TEXT' : item.leftCaption || 'REPORTER'}
                 </div>
               )}
             </div>
             <div
               style={{
                 flex: 1,
-                background: '#1e293b',
                 borderRadius: 3,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-end',
-                padding: 3,
+                overflow: 'hidden',
+                position: 'relative',
+                background: '#0f172a',
               }}
             >
+              {mainImg && (
+                <img
+                  src={mainImg}
+                  alt=""
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              )}
               {v === 'dual-box' && (
-                <div style={{ background: '#dc2626', fontSize: 6, fontWeight: 800, padding: '1px 3px' }}>
-                  TYPE TEXT HERE
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: item.accentColor,
+                    fontSize: 5.8,
+                    fontWeight: 800,
+                    padding: '1px 3px',
+                    textAlign: 'center',
+                  }}
+                >
+                  {item.rightCaption || 'TYPE TEXT'}
                 </div>
               )}
             </div>
@@ -99,19 +166,30 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
                 flex: 1.15,
                 background: '#1e293b',
                 borderRadius: 3,
+                overflow: 'hidden',
                 position: 'relative',
               }}
             >
-              {v === 'right-story-pip' && (
-                <div
+              {mainImg && (
+                <img
+                  src={mainImg}
+                  alt=""
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              )}
+              {v === 'right-story-pip' && pipImg && (
+                <img
+                  src={pipImg}
+                  alt=""
                   style={{
                     position: 'absolute',
                     left: 3,
                     bottom: 3,
-                    width: 24,
+                    width: 26,
                     height: 18,
-                    background: '#475569',
-                    border: '1px solid #fff',
+                    objectFit: 'cover',
+                    border: '1.5px solid #fff',
+                    borderRadius: 2,
                   }}
                 />
               )}
@@ -119,7 +197,7 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
             <div
               style={{
                 flex: 0.9,
-                background: '#b91c1c',
+                background: `linear-gradient(135deg, ${item.accentColor}, #7f1d1d)`,
                 borderRadius: 3,
                 padding: 4,
                 fontSize: 6,
@@ -132,24 +210,88 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
           </>
         )}
 
-        {v === 'pip-chroma' && (
-          <div style={{ flex: 1, position: 'relative' }}>
-            <div
-              style={{
-                position: 'absolute',
-                left: 3,
-                bottom: 3,
-                width: 26,
-                height: 20,
-                background: '#1e293b',
-                border: '1px solid #fff',
-                fontSize: 5.5,
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              PiP
-            </div>
+        {(v === 'standard' || v === 'pip-chroma') && (
+          <div
+            style={{
+              flex: 1,
+              position: 'relative',
+              borderRadius: 3,
+              overflow: 'hidden',
+              background: '#0f172a',
+            }}
+          >
+            {mainImg && (
+              <img
+                src={mainImg}
+                alt=""
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            )}
+            {item.infoWidget?.enabled && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 3,
+                  left: 3,
+                  background: 'rgba(15,23,42,0.88)',
+                  color: '#facc15',
+                  fontSize: 5.5,
+                  fontWeight: 800,
+                  padding: '1px 4px',
+                  borderRadius: 3,
+                }}
+              >
+                {item.infoWidget.label} {item.infoWidget.value}
+              </div>
+            )}
+            {item.lBand?.enabled && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: item.lBand.side === 'left' ? 0 : undefined,
+                  right: item.lBand.side === 'right' ? 0 : undefined,
+                  width: '28%',
+                  background: 'rgba(17,24,39,0.92)',
+                  padding: 3,
+                  fontSize: 5,
+                  lineHeight: 1.3,
+                }}
+              >
+                <div style={{ background: item.accentColor, padding: '1px 2px', fontWeight: 800 }}>
+                  {item.lBand.title}
+                </div>
+                {item.lBand.items.slice(0, 2).map((pt) => (
+                  <div key={pt} style={{ marginTop: 2, opacity: 0.9 }}>
+                    • {pt}
+                  </div>
+                ))}
+              </div>
+            )}
+            {v === 'pip-chroma' && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 3,
+                  bottom: 3,
+                  width: 28,
+                  height: 20,
+                  border: '1.5px solid #fff',
+                  borderRadius: 3,
+                  overflow: 'hidden',
+                  background: '#1e293b',
+                }}
+              >
+                {pipImg && (
+                  <img
+                    src={pipImg}
+                    alt=""
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -159,12 +301,15 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
         style={{
           display: 'flex',
           alignItems: 'center',
-          background: '#141416',
+          background: item.bannerBg,
+          color: item.bannerTextColor ?? '#ffffff',
           fontSize: 6.5,
           fontWeight: 800,
         }}
       >
-        <span style={{ background: '#dc2626', padding: '3px 5px', fontSize: 6 }}>BREAKING</span>
+        <span style={{ background: item.accentColor, color: '#fff', padding: '3px 5px', fontSize: 5.5 }}>
+          {item.badgeLabel ?? 'BREAKING'}
+        </span>
         <span
           style={{
             padding: '0 5px',

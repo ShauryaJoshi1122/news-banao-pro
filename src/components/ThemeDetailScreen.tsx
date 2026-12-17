@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Heart } from 'lucide-react';
 import { THEME_VARIANTS } from '../templates/presets';
-import { ThemeVariantItem } from '../types';
+import { AspectRatio, ThemeVariantItem } from '../types';
 
 interface Props {
   themeId: string;
@@ -188,8 +188,11 @@ export const ThemeDetailScreen: React.FC<Props> = ({
   onToggleFavourite,
   onSelectVariant,
 }) => {
+  const [ratioFilter, setRatioFilter] = useState<'ALL' | AspectRatio>('ALL');
   const items = THEME_VARIANTS.filter((v) => v.themeId === themeId);
-  const displayList = items.length > 0 ? items : THEME_VARIANTS;
+  const baseList = items.length > 0 ? items : THEME_VARIANTS;
+  const displayList =
+    ratioFilter === 'ALL' ? baseList : baseList.filter((v) => v.aspectRatio === ratioFilter);
 
   return (
     <>
@@ -202,6 +205,20 @@ export const ThemeDetailScreen: React.FC<Props> = ({
       </header>
 
       <div className="scroll-body">
+        <div className="zone-strip" style={{ marginBottom: 10 }}>
+          {(['ALL', '16:9', '9:16', '1:1', '4:5'] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={`ui-pill ${ratioFilter === r ? 'active' : ''}`}
+              style={{ flexShrink: 0 }}
+              onClick={() => setRatioFilter(r)}
+            >
+              {r === 'ALL' ? `All (${baseList.length})` : r}
+            </button>
+          ))}
+        </div>
+
         <div className="theme-detail-grid">
           {displayList.map((item) => {
             const isFav = favourites.includes(item.id);

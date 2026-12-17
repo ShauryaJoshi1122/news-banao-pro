@@ -443,6 +443,31 @@ export default function App() {
     setIsPlaying((p) => !p);
   };
 
+  const hydrateProject = useCallback((p: NewsProjectState): NewsProjectState => {
+    const base = createProjectFromVariant();
+    return {
+      ...base,
+      ...p,
+      videoFilter: p.videoFilter ?? base.videoFilter,
+      effects: { ...base.effects, ...p.effects },
+      infoWidget: p.infoWidget ?? base.infoWidget,
+      topBar: p.topBar ?? base.topBar,
+      watermark: { ...base.watermark, ...p.watermark },
+      mainMedia: { ...base.mainMedia, ...p.mainMedia },
+    };
+  }, []);
+
+  const handleOpenSavedProject = useCallback(
+    (p: NewsProjectState) => {
+      setProject(hydrateProject(p));
+      setHistoryPast([]);
+      setHistoryFuture([]);
+      setSelectedTarget(null);
+      setScreen('editor');
+    },
+    [hydrateProject]
+  );
+
   const handleToggleFavourite = (id: string) => {
     setFavourites((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
@@ -720,6 +745,8 @@ export default function App() {
       {screen === 'home' && (
         <HomeScreen
           favourites={favourites}
+          recentProject={savedProjects[0] ?? null}
+          onResumeProject={handleOpenSavedProject}
           onToggleFavourite={handleToggleFavourite}
           onOpenTheme={(id, title) => {
             setThemeView({ id, title });
@@ -744,23 +771,7 @@ export default function App() {
       {screen === 'projects' && (
         <ProjectsScreen
           projects={savedProjects}
-          onOpenProject={(p) => {
-            const base = createProjectFromVariant();
-            setProject({
-              ...base,
-              ...p,
-              videoFilter: p.videoFilter ?? base.videoFilter,
-              effects: { ...base.effects, ...p.effects },
-              infoWidget: p.infoWidget ?? base.infoWidget,
-              topBar: p.topBar ?? base.topBar,
-              watermark: { ...base.watermark, ...p.watermark },
-              mainMedia: { ...base.mainMedia, ...p.mainMedia },
-            });
-            setHistoryPast([]);
-            setHistoryFuture([]);
-            setSelectedTarget(null);
-            setScreen('editor');
-          }}
+          onOpenProject={handleOpenSavedProject}
           onDuplicateProject={handleDuplicateProject}
           onDeleteProject={handleDeleteProject}
           onCreateNew={() => {

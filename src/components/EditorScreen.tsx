@@ -1049,7 +1049,7 @@ export const EditorScreen: React.FC<Props> = ({
               }
             />
           </div>
-          <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr' }}>
+          <div className="ui-grid-colors">
             <div className="ui-field">
               <label>Badge Bg</label>
               <input
@@ -1435,6 +1435,92 @@ export const EditorScreen: React.FC<Props> = ({
               <span style={{ fontSize: 11, fontWeight: 700, color: '#5d5155', minWidth: 34 }}>
                 {formatClock(Math.floor(videoDuration))}
               </span>
+            </div>
+          )}
+
+          {/* Floating Quick Size/Clear Action Strip when an element is selected */}
+          {selectedTarget && !keyboardOpen && !isPreviewCollapsed && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                background: '#ffffff',
+                border: '1px solid #e2cdd4',
+                borderRadius: 9,
+                padding: '4px 8px',
+              }}
+            >
+              <span style={{ fontSize: 11.5, fontWeight: 800, color: '#7e2d40' }}>
+                Selected: {selectedTarget.kind.replace('-', ' ')}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                {(selectedTarget.kind === 'text-layer' ||
+                  selectedTarget.kind === 'pip-media' ||
+                  selectedTarget.kind === 'sticker-image') && (
+                  <>
+                    <button
+                      type="button"
+                      className="ui-pill"
+                      style={{ minHeight: 26, padding: '2px 9px' }}
+                      onClick={() => {
+                        if (selectedTarget.kind === 'text-layer' && activeLayer) {
+                          updateSelectedLayer({ fontSize: Math.max(18, activeLayer.fontSize - 4) });
+                        } else if (selectedTarget.kind === 'pip-media') {
+                          onChange((p) => ({
+                            ...p,
+                            pipMedia: { ...p.pipMedia, scale: Math.max(14, p.pipMedia.scale - 3) },
+                          }));
+                        } else if (selectedTarget.kind === 'sticker-image') {
+                          onChange((p) => ({
+                            ...p,
+                            watermark: {
+                              ...p.watermark,
+                              imageScale: Math.max(6, p.watermark.imageScale - 2),
+                            },
+                          }));
+                        }
+                      }}
+                    >
+                      A-
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-pill"
+                      style={{ minHeight: 26, padding: '2px 9px' }}
+                      onClick={() => {
+                        if (selectedTarget.kind === 'text-layer' && activeLayer) {
+                          updateSelectedLayer({ fontSize: Math.min(110, activeLayer.fontSize + 4) });
+                        } else if (selectedTarget.kind === 'pip-media') {
+                          onChange((p) => ({
+                            ...p,
+                            pipMedia: { ...p.pipMedia, scale: Math.min(60, p.pipMedia.scale + 3) },
+                          }));
+                        } else if (selectedTarget.kind === 'sticker-image') {
+                          onChange((p) => ({
+                            ...p,
+                            watermark: {
+                              ...p.watermark,
+                              imageScale: Math.min(45, p.watermark.imageScale + 2),
+                            },
+                          }));
+                        }
+                      }}
+                    >
+                      A+
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="ui-pill active"
+                  style={{ minHeight: 26, padding: '2px 9px' }}
+                  onClick={() => onSelectTarget(null)}
+                >
+                  Done
+                </button>
+              </div>
             </div>
           )}
 
@@ -2452,7 +2538,7 @@ export const EditorScreen: React.FC<Props> = ({
                   />
                 </div>
               </div>
-              <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr' }}>
+              <div className="ui-grid-colors">
                 <div className="ui-field">
                   <label>Ticker Bg</label>
                   <input

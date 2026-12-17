@@ -27,6 +27,7 @@ body,
   background: var(--bg);
   color: var(--text);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
 }
 
 .app-shell {
@@ -587,37 +588,33 @@ body,
   color: #ffffff;
 }
 
-/* Bottom 7-Icon Dock */
+/* Bottom 7-Icon Dock — fits all 7 tools in one row on mobile */
 .editor-dock {
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   background: #ffffff;
   border-top: 1px solid var(--border);
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-  gap: 2px;
+  padding: 5px 2px calc(5px + env(safe-area-inset-bottom, 0px));
+  gap: 1px;
   flex-shrink: 0;
 }
 
-.editor-dock::-webkit-scrollbar {
-  display: none;
-}
-
 .dock-btn {
-  flex: 1 0 52px;
+  min-width: 0;
   border: none;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: #5d5155;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 2px;
+  font-size: 9.8px;
   font-weight: 700;
-  padding: 6px 4px;
+  padding: 6px 1px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .dock-btn.active {
@@ -748,8 +745,20 @@ input[type='range']::-webkit-slider-thumb {
 
 .ui-grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 9px;
+}
+
+.ui-grid-colors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+@media (min-width: 440px) {
+  .ui-grid-colors {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .ui-btn {

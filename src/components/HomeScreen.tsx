@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { ChevronRight, Heart, LayoutGrid, Menu, Search, Shapes, Sparkles, X } from 'lucide-react';
+import { ChevronRight, Clock, Heart, LayoutGrid, Menu, Search, Shapes, Sparkles, X } from 'lucide-react';
 import { NEWS_CATEGORIES, THEME_COLLECTIONS, THEME_VARIANTS } from '../templates/presets';
-import { ThemeVariantItem } from '../types';
+import { NewsProjectState, ThemeVariantItem } from '../types';
 
 interface Props {
   favourites: string[];
+  recentProject: NewsProjectState | null;
+  onResumeProject: (proj: NewsProjectState) => void;
   onToggleFavourite: (id: string) => void;
   onOpenTheme: (themeId: string, title: string) => void;
   onSelectVariant: (variant: ThemeVariantItem) => void;
@@ -13,6 +15,8 @@ interface Props {
 
 export const HomeScreen: React.FC<Props> = ({
   favourites,
+  recentProject,
+  onResumeProject,
   onToggleFavourite,
   onOpenTheme,
   onSelectVariant,
@@ -89,6 +93,61 @@ export const HomeScreen: React.FC<Props> = ({
             </button>
           )}
         </div>
+
+        {/* Quick Resume Last Draft on Mobile */}
+        {!q && recentProject && (
+          <button
+            type="button"
+            className="ui-card"
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              textAlign: 'left',
+              cursor: 'pointer',
+              background: '#f8ecef',
+              borderColor: '#e2cdd4',
+              marginBottom: 12,
+            }}
+            onClick={() => onResumeProject(recentProject)}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 9,
+                  background: '#7e2d40',
+                  color: '#fff',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Clock size={16} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#7e2d40' }}>
+                  Continue: {recentProject.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: '#5d5155',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {recentProject.channel.name} • {recentProject.resolution}
+                </div>
+              </div>
+            </div>
+            <ChevronRight size={17} color="#7e2d40" />
+          </button>
+        )}
 
         {/* Categories Section */}
         <div className="section-head">

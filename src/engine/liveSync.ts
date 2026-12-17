@@ -1,13 +1,17 @@
 import { NEWS_CATEGORIES, THEME_COLLECTIONS, THEME_VARIANTS } from '../templates/presets';
 import { NewsCategory, ThemeVariantItem } from '../types';
+import { getApiBaseUrl } from './apiClient';
 
 export const LIVE_SITE_URL = 'https://shauryajoshi1122.github.io/news-banao-pro/';
 export const VERSION_URL = `${LIVE_SITE_URL}version.json`;
-export const TEMPLATES_FEED_URLS = [
-  `${LIVE_SITE_URL}templates-feed.json`,
-  'https://raw.githubusercontent.com/ShauryaJoshi1122/news-banao-pro/main/public/templates-feed.json',
-  './templates-feed.json',
-];
+export function getTemplatesFeedUrls(): string[] {
+  return [
+    `${getApiBaseUrl()}/api/public/templates`,
+    `${LIVE_SITE_URL}templates-feed.json`,
+    'https://raw.githubusercontent.com/ShauryaJoshi1122/news-banao-pro/main/public/templates-feed.json',
+    './templates-feed.json',
+  ];
+}
 
 export const ONE_HOUR_MS = 60 * 60 * 1000;
 const REMOTE_FEED_CACHE_KEY = 'news-banno-remote-feed-v1';
@@ -78,7 +82,7 @@ export async function syncRemoteTemplates(force = false): Promise<{
     return { feed: cached, updated: false };
   }
 
-  for (const baseUrl of TEMPLATES_FEED_URLS) {
+  for (const baseUrl of getTemplatesFeedUrls()) {
     try {
       const sep = baseUrl.includes('?') ? '&' : '?';
       const res = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });

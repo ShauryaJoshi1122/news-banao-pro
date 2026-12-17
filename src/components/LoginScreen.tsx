@@ -1,0 +1,271 @@
+import React, { useState } from 'react';
+import { Lock, Server, ShieldAlert, UserPlus } from 'lucide-react';
+import {
+  AppUser,
+  getApiBaseUrl,
+  loginWithEmail,
+  registerUserAccount,
+  RemoteAppConfig,
+  setApiBaseUrl,
+} from '../engine/apiClient';
+
+interface Props {
+  appConfig: RemoteAppConfig | null;
+  initialNotice?: string | null;
+  onAuthenticated: (token: string, user: AppUser, config: RemoteAppConfig) => void;
+}
+
+export const LoginScreen: React.FC<Props> = ({ appConfig, initialNotice, onAuthenticated }) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
+  const [showServerBox, setShowServerBox] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(initialNotice ?? null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  if (appConfig?.maintenanceMode) {
+    return (
+      <div className="app-shell" style={{ justifyContent: 'center', padding: 20 }}>
+        <div className="ui-card" style={{ textAlign: 'center', padding: 24 }}>
+          <ShieldAlert size={40} color="#7e2d40" style={{ marginBottom: 10 }} />
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Maintenance Mode</div>
+          <p style={{ fontSize: 13.5, color: '#5d5155', lineHeight: 1.5, margin: 0 }}>
+            {appConfig.maintenanceMessage}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setInfoMsg(null);
+    setApiBaseUrl(apiUrl);
+    setSubmitting(true);
+
+    try {
+      if (mode === 'login') {
+        const res = await loginWithEmail(email, password);
+        onAuthenticated(res.token, res.user, res.appConfig);
+      } else {
+        const res = await registerUserAccount({ name, email, phone, password });
+        if (res.pending || !res.token) {
+          setInfoMsg(res.message || 'Account created! Waiting for admin approval.');
+          setMode('login');
+        } else {
+          onAuthenticated(res.token, res.user, res.appConfig);
+        }
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect to server. Check Server URL below.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="app-shell"
+      style={{
+        justifyContent: 'center',
+        padding: 18,
+        background: 'linear-gradient(165deg, #fdf8f9 0%, #f3e4e9 100%)',
+      }}
+    >
+      <div className="ui-card" style={{ padding: 22, borderRadius: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 11,
+                background: '#7e2d40',
+                color: '#fff',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 900,
+                fontSize: 15,
+              }}
+            >
+              NB
+            </div>
+            <div>
+              <div style={{ fontWeight: 900, fontSize: 18 }}>News Banno Pro</div>
+              <div style={{ fontSize: 12, color: '#6e6367' }}>Sign in to News Studio</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="icon-btn"
+            title="Admin Server URL"
+            onClick={() => setShowServerBox((v) => !v)}
+          >
+            <Server size={18} color="#7e2d40" />
+          </button>
+        </div>
+
+        {showServerBox && (
+          <div
+            style={{
+              background: '#f8ecef',
+              border: '1px solid #e2cdd4',
+              borderRadius: 10,
+              padding: 10,
+              marginBottom: 12,
+            }}
+          >
+            <div className="ui-field" style={{ marginBottom: 4 }}>
+              <label>Connected Admin Backend URL</label>
+              <input
+                type="text"
+                value={apiUrl}
+                onChange={(e) => setApiUrl(e.target.value)}
+                placeholder="http://192.168.1.103:4000"
+              />
+            </div>
+            <div style={{ fontSize: 11, color: '#6e6367' }}>
+              Set this to your Admin Server URL (e.g. local LAN IP or Render/VPS URL).
+            </div>
+          </div>
+        )}
+
+        <div className="subtab-row" style={{ marginBottom: 14 }}>
+          <button
+            type="button"
+            className={`subtab-btn ${mode === 'login' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('login');
+              setError(null);
+            }}
+          >
+            Login
+          </button>
+          <button
+            type="button"
+            className={`subtab-btn ${mode === 'register' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('register');
+              setError(null);
+            }}
+          >
+            Create Account
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          {mode === 'register' && (
+            <>
+              <div className="ui-field">
+                <label>Full Name / Channel Name</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Rahul Sharma"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div className="ui-field">
+                <label>Mobile Number (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="+91 98765 43210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+
+          <div className="ui-field">
+            <label>Email</label>
+            <input
+              type="email"
+              required
+              placeholder="reporter@newsbanno.pro"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div className="ui-field">
+            <label>Password</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              placeholder="Minimum 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+
+          {error && (
+            <div style={{ color: '#b91c1c', fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
+              {error}
+            </div>
+          )}
+          {infoMsg && (
+            <div style={{ color: '#166534', fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
+              {infoMsg}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="ui-btn primary"
+            style={{ width: '100%', minHeight: 44 }}
+          >
+            {mode === 'login' ? <Lock size={15} /> : <UserPlus size={15} />}
+            {submitting
+              ? 'Please wait...'
+              : mode === 'login'
+                ? 'Login to Studio'
+                : 'Register Account'}
+          </button>
+        </form>
+
+        <div
+          style={{
+            marginTop: 12,
+            paddingTop: 10,
+            borderTop: '1px solid #ebe1e5',
+            fontSize: 11.5,
+            color: '#6e6367',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>Demo User: reporter@newsbanno.pro / Demo@12345</span>
+          <button
+            type="button"
+            className="ui-pill"
+            onClick={() => {
+              setMode('login');
+              setEmail('reporter@newsbanno.pro');
+              setPassword('Demo@12345');
+            }}
+          >
+            Fill Demo
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

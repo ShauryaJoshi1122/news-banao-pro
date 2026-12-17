@@ -3,7 +3,18 @@ import { Folder, Heart, Home, LayoutGrid, Plus, X } from 'lucide-react';
 import { EditorScreen } from './components/EditorScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/LibraryScreens';
+import { LoginScreen } from './components/LoginScreen';
 import { ThemeDetailScreen } from './components/ThemeDetailScreen';
+import {
+  AppUser,
+  fetchBootstrap,
+  fetchCurrentSession,
+  getApiBaseUrl,
+  getAuthToken,
+  RemoteAppConfig,
+  reportUserActivity,
+  setAuthToken,
+} from './engine/apiClient';
 import { BroadcastAudioMixer } from './engine/audioMixer';
 import { RenderMediaSources, renderNewsFrame } from './engine/canvasRenderer';
 import {
@@ -29,6 +40,12 @@ const BRAND_DEFAULTS_KEY = 'news-banno-brand-v1';
 const AUTO_OTA_KEY = 'news-banno-auto-ota-v1';
 
 export default function App() {
+  const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
+  const [authUser, setAuthUser] = useState<AppUser | null>(null);
+  const [remoteConfig, setRemoteConfig] = useState<RemoteAppConfig | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
   const [screen, setScreen] = useState<AppScreen>('home');
   const [themeView, setThemeView] = useState<{ id: string; title: string }>({
     id: 'theme-41',
@@ -150,27 +167,61 @@ export default function App() {
     [autoOtaEnabled, showToast]
   );
 
-  // Sync templates on startup, every 1 hour, and when returning to the app
+  // Sync templates, check OTA app update, and verify user session with Admin server
   useEffect(() => {
     void runTemplateSync(false);
     void runAppUpdateCheck(false);
 
-    const timer = window.setInterval(() => {
+    const verifyAuth = async () => {
+      const boot = await fetchBootstrap();
+      if (boot?.appConfig) setRemoteConfig(boot.appConfig);
+
+      if (!authToken) {
+        setAuthChecking(false);
+        return;
+      }
+      try {
+        const sess = await fetchCurrentSession(authToken);
+        setAuthUser(sess.user);
+        setRemoteConfig(sess.appConfig);
+        setAuthNotice(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Session expired';
+        if (/blocked|pending|expired|not found|required/i.test(msg)) {
+          setAuthToken(null);
+          setAuthTokenState(null);
+          setAuthUser(null);
+          setAuthNotice(msg);
+        }
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+
+    void verifyAuth();
+
+    const hourlyTimer = window.setInterval(() => {
       void runTemplateSync(false);
       void runAppUpdateCheck(false);
     }, ONE_HOUR_MS);
 
+    const sessionTimer = window.setInterval(() => {
+      void verifyAuth();
+    }, 5 * 60 * 1000);
+
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         void runTemplateSync(false);
+        void verifyAuth();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      clearInterval(timer);
+      clearInterval(hourlyTimer);
+      clearInterval(sessionTimer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [runTemplateSync, runAppUpdateCheck]);
+  }, [authToken, runTemplateSync, runAppUpdateCheck]);
 
   const applyBrandDefaults = useCallback((base: NewsProjectState): NewsProjectState => {
     try {
@@ -469,9 +520,22 @@ export default function App() {
             frameImage: frameImageRef.current,
             stickerImage: stickerImageRef.current,
           };
+          const effectiveProject: NewsProjectState =
+            remoteConfig?.forceWatermarkForFree && authUser?.plan === 'free'
+              ? {
+                  ...project,
+                  watermark: {
+                    ...project.watermark,
+                    customText:
+                      project.watermark.customText || remoteConfig.freeWatermarkText || 'News Banno Free',
+                    opacity: Math.max(0.75, project.watermark.opacity),
+                  },
+                }
+              : project;
+
           renderNewsFrame(
             ctx,
-            project,
+            effectiveProject,
             sources,
             isPlaying ? now - renderOriginRef.current : 0,
             isExporting ? null : selectedTarget,
@@ -484,7 +548,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(drawLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [screen, project, isPlaying, isExporting, selectedTarget, showSafeGuides]);
+  }, [screen, project, authUser?.plan, remoteConfig, isPlaying, isExporting, selectedTarget, showSafeGuides]);
 
   const ensureAudioConnected = useCallback(() => {
     if (!mixerRef.current) {
@@ -732,6 +796,9 @@ export default function App() {
         setExportedBlob(blob);
         setExportedUrl(URL.createObjectURL(blob));
         setExportedExt(chosen.ext);
+        if (authToken) {
+          void reportUserActivity(authToken, 'video_exported', `Exported ${project.name}`);
+        }
         showToast('Export ready!');
       };
 
@@ -792,6 +859,42 @@ export default function App() {
 
   const showHomeTabs = screen === 'home' || screen === 'projects' || screen === 'favourites' || screen === 'frames';
 
+  const handleLogout = () => {
+    setAuthToken(null);
+    setAuthTokenState(null);
+    setAuthUser(null);
+    setShowDrawer(false);
+    setScreen('home');
+  };
+
+  if (authChecking) {
+    return (
+      <div className="app-shell" style={{ justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <div className="ui-card" style={{ textAlign: 'center', padding: 24 }}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>News Banno Pro</div>
+          <div style={{ fontSize: 13, color: '#6e6367' }}>Connecting to studio server...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authToken || !authUser || remoteConfig?.maintenanceMode) {
+    return (
+      <LoginScreen
+        appConfig={remoteConfig}
+        initialNotice={authNotice}
+        onAuthenticated={(tok, user, cfg) => {
+          setAuthToken(tok);
+          setAuthTokenState(tok);
+          setAuthUser(user);
+          setRemoteConfig(cfg);
+          setAuthNotice(null);
+          void runTemplateSync(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div className={`app-shell ${screen === 'editor' ? 'editor-wide' : ''}`}>
       {/* Hidden DOM media elements for canvas + WebAudio */}
@@ -835,6 +938,10 @@ export default function App() {
           lastSyncedAt={remoteFeed?.lastSyncedAt ?? null}
           isSyncingTemplates={isSyncingTemplates}
           updateAvailable={updateAvailable}
+          announcementText={
+            remoteConfig?.announcementEnabled ? remoteConfig.announcementText : null
+          }
+          announcementColor={remoteConfig?.announcementColor}
           onSyncTemplates={() => void runTemplateSync(true)}
           onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
           onResumeProject={handleOpenSavedProject}
@@ -1021,6 +1128,34 @@ export default function App() {
               <button type="button" className="icon-btn" onClick={() => setShowDrawer(false)}>
                 <X size={18} />
               </button>
+            </div>
+            <div className="ui-card" style={{ background: '#f8ecef', borderColor: '#e2cdd4' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>
+                    {authUser.name}{' '}
+                    <span
+                      style={{
+                        background: authUser.plan === 'pro' ? '#facc15' : '#e2e8f0',
+                        color: '#111827',
+                        fontSize: 10,
+                        fontWeight: 900,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {authUser.plan.toUpperCase()}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#5d5155' }}>{authUser.email}</div>
+                  <div style={{ fontSize: 10.5, color: '#6e6367', marginTop: 2 }}>
+                    Server: {getApiBaseUrl()}
+                  </div>
+                </div>
+                <button type="button" className="ui-btn" onClick={handleLogout}>
+                  Logout
+                </button>
+              </div>
             </div>
             <div className="ui-card">
               <div style={{ fontWeight: 700, marginBottom: 6 }}>Quick Actions</div>

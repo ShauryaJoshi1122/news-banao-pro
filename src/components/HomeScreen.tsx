@@ -23,6 +23,8 @@ interface Props {
   lastSyncedAt: number | null;
   isSyncingTemplates: boolean;
   updateAvailable: boolean;
+  announcementText?: string | null;
+  announcementColor?: string;
   onSyncTemplates: () => void;
   onApplyAppUpdate: () => void;
   onResumeProject: (proj: NewsProjectState) => void;
@@ -41,6 +43,8 @@ export const HomeScreen: React.FC<Props> = ({
   lastSyncedAt,
   isSyncingTemplates,
   updateAvailable,
+  announcementText,
+  announcementColor,
   onSyncTemplates,
   onApplyAppUpdate,
   onResumeProject,
@@ -117,6 +121,22 @@ export const HomeScreen: React.FC<Props> = ({
             >
               Update Now
             </button>
+          </div>
+        )}
+
+        {announcementText && (
+          <div
+            style={{
+              background: announcementColor || '#7e2d40',
+              color: '#ffffff',
+              borderRadius: 10,
+              padding: '8px 12px',
+              fontSize: 12,
+              fontWeight: 700,
+              marginBottom: 10,
+            }}
+          >
+            {announcementText}
           </div>
         )}
 

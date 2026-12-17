@@ -27,13 +27,11 @@ export interface RemoteAppConfig {
   updatedAt: string;
 }
 
+export const DEFAULT_PUBLIC_API_URL = 'https://raspberrypi.taila18962.ts.net:8443';
+
 export function getDefaultApiUrl(): string {
   if (import.meta.env.VITE_API_URL) return String(import.meta.env.VITE_API_URL);
-  const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1' || /^192\.168\.|^10\.|^172\./.test(host)) {
-    return `http://${host}:4000`;
-  }
-  return 'http://localhost:4000';
+  return DEFAULT_PUBLIC_API_URL;
 }
 
 export function getApiBaseUrl(): string {

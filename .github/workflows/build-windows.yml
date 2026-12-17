@@ -22,7 +22,8 @@ jobs:
 
       - name: Configure hoisted node_modules for electron-builder
         shell: pwsh
-        run: Set-Content -Path pnpm-workspace.yaml -Value "nodeLinker: hoisted"
+        run: |
+          Set-Content -Path pnpm-workspace.yaml -Value "nodeLinker: hoisted"
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run win:setup

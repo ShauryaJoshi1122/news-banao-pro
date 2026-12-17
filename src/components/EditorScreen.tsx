@@ -1,0 +1,3172 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowLeft,
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Grid3X3,
+  Image as ImageIcon,
+  Layers,
+  Maximize2,
+  Mic,
+  MoveHorizontal,
+  Music,
+  Palette,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Redo2,
+  RefreshCw,
+  Save,
+  Share2,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Timer,
+  Trash2,
+  TrendingUp,
+  Type,
+  Undo2,
+  Upload,
+  Video,
+  Volume2,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { getCanvasLayoutBoxes, hitTestCanvas } from '../engine/canvasRenderer';
+import {
+  COLOR_THEMES,
+  RESOLUTION_MAP,
+  STOCK_NEWS_LINES,
+  THEME_VARIANTS,
+  WATERMARK_BADGES,
+} from '../templates/presets';
+import {
+  BgmType,
+  EditableTarget,
+  EditorTool,
+  LayoutVariant,
+  MediaFitMode,
+  NewsProjectState,
+  PipPosition,
+  ResolutionPreset,
+  TextLayer,
+} from '../types';
+
+interface Props {
+  project: NewsProjectState;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  selectedTarget: EditableTarget | null;
+  onSelectTarget: (target: EditableTarget | null) => void;
+  showSafeGuides: boolean;
+  onToggleSafeGuides: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  isPlaying: boolean;
+  elapsedSeconds: number;
+  videoTime: number;
+  videoDuration: number;
+  onSeekMainVideo: (sec: number) => void;
+  cameraActive: boolean;
+  isExporting: boolean;
+  exportSeconds: number;
+  exportTargetSeconds: number | null;
+  exportedUrl: string | null;
+  exportedExt: string;
+  onBack: () => void;
+  onChange: (updater: (prev: NewsProjectState) => NewsProjectState) => void;
+  onTogglePlay: () => void;
+  onSyncStart: () => void;
+  onSaveProject: () => void;
+  onSaveBrandDefaults: () => void;
+  onPlaySfx: (kind: 'breaking' | 'whoosh' | 'alert') => void;
+  onStartCamera: () => void;
+  onStopCamera: () => void;
+  onStartExport: (autoStopSec?: number) => void;
+  onStopExport: () => void;
+  onTakeSnapshot: () => void;
+  onShareExport: () => void;
+}
+
+function formatClock(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export const EditorScreen: React.FC<Props> = ({
+  project,
+  canvasRef,
+  selectedTarget,
+  onSelectTarget,
+  showSafeGuides,
+  onToggleSafeGuides,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  isPlaying,
+  elapsedSeconds,
+  videoTime,
+  videoDuration,
+  onSeekMainVideo,
+  cameraActive,
+  isExporting,
+  exportSeconds,
+  exportTargetSeconds,
+  exportedUrl,
+  exportedExt,
+  onBack,
+  onChange,
+  onTogglePlay,
+  onSyncStart,
+  onSaveProject,
+  onSaveBrandDefaults,
+  onPlaySfx,
+  onStartCamera,
+  onStopCamera,
+  onStartExport,
+  onStopExport,
+  onTakeSnapshot,
+  onShareExport,
+}) => {
+  const [activeTool, setActiveTool] = useState<EditorTool>('sticker');
+  const [textSubTab, setTextSubTab] = useState<'text' | 'recent' | 'stock'>('text');
+  const [draftText, setDraftText] = useState('');
+  const [recentTexts, setRecentTexts] = useState<string[]>([
+    'BREAKING NEWS: ताज़ा अपडेट',
+    'LIVE GROUND REPORT',
+  ]);
+
+  const [fmtFont, setFmtFont] = useState<'Inter' | 'Oswald' | 'Noto Sans Devanagari'>('Inter');
+  const [fmtSize, setFmtSize] = useState(53);
+  const [fmtColor, setFmtColor] = useState('#ffffff');
+  const [fmtBgColor, setFmtBgColor] = useState('#7e2d40');
+  const [fmtTransparentBg, setFmtTransparentBg] = useState(false);
+  const [fmtBold, setFmtBold] = useState(true);
+  const [fmtItalic, setFmtItalic] = useState(false);
+  const [fmtAlign, setFmtAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [showLayerPosControls, setShowLayerPosControls] = useState(false);
+
+  const [showTimelineModal, setShowTimelineModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [teleprompterRunning, setTeleprompterRunning] = useState(false);
+  const [teleprompterSpeed, setTeleprompterSpeed] = useState(28);
+  const teleprompterRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      if (window.innerWidth < 900) {
+        setKeyboardOpen(vv.height < window.innerHeight * 0.72);
+      } else {
+        setKeyboardOpen(false);
+      }
+    };
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    controlsRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [selectedTarget?.kind, activeTool]);
+
+  useEffect(() => {
+    if (!teleprompterRunning) return;
+    const id = window.setInterval(() => {
+      const el = teleprompterRef.current;
+      if (!el) return;
+      el.scrollTop += 1;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+        el.scrollTop = 0;
+      }
+    }, Math.max(16, Math.round(1200 / teleprompterSpeed)));
+    return () => clearInterval(id);
+  }, [teleprompterRunning, teleprompterSpeed]);
+
+  const [isRecordingVo, setIsRecordingVo] = useState(false);
+  const [voSeconds, setVoSeconds] = useState(0);
+  const [voError, setVoError] = useState<string | null>(null);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const voRecorderRef = useRef<MediaRecorder | null>(null);
+  const voChunksRef = useRef<Blob[]>([]);
+  const voTimerRef = useRef<number | null>(null);
+  const mainFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const dragRef = useRef<{
+    kind: 'text-layer' | 'pip-media' | 'sticker-image';
+    id?: string;
+    moved: boolean;
+  } | null>(null);
+
+  const selectedLayerId = selectedTarget?.kind === 'text-layer' ? selectedTarget.id : null;
+  const activeLayer = project.textLayers.find((l) => l.id === selectedLayerId) ?? null;
+
+  // Compute exact center of mainMedia box so the pencil button always sits inside the video slot
+  const mainBoxCenter = useMemo(() => {
+    const boxes = getCanvasLayoutBoxes(project);
+    if (!boxes.mainMedia) return { left: '50%', top: '45%', visible: false };
+    const cx = ((boxes.mainMedia.x + boxes.mainMedia.w / 2) / boxes.W) * 100;
+    const cy = ((boxes.mainMedia.y + boxes.mainMedia.h / 2) / boxes.H) * 100;
+    return { left: `${cx}%`, top: `${cy}%`, visible: true };
+  }, [project]);
+
+  const toCanvasCoords = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+      xPct: Math.max(0, Math.min(100, ((clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+      yPct: Math.max(0, Math.min(100, ((clientY - rect.top) / Math.max(1, rect.height)) * 100)),
+    };
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    if (!pt) return;
+    const target = hitTestCanvas(pt.x, pt.y, project);
+    onSelectTarget(target);
+
+    if (target.kind === 'text-layer') {
+      dragRef.current = { kind: 'text-layer', id: target.id, moved: false };
+      setActiveTool('sticker');
+      setShowLayerPosControls(true);
+    } else if (target.kind === 'sticker-image') {
+      dragRef.current = { kind: 'sticker-image', moved: false };
+      setActiveTool('sticker');
+    } else if (target.kind === 'pip-media') {
+      dragRef.current = { kind: 'pip-media', moved: false };
+      setActiveTool('lband');
+    } else {
+      dragRef.current = null;
+      if (target.kind === 'ticker') setActiveTool('scroll');
+      else if (target.kind === 'logo' || target.kind === 'live-badge') setActiveTool('logo');
+      else if (target.kind === 'lband') setActiveTool('lband');
+      else setActiveTool('sticker');
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragRef.current) return;
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    if (!pt) return;
+    dragRef.current.moved = true;
+
+    if (dragRef.current.kind === 'text-layer' && dragRef.current.id) {
+      const id = dragRef.current.id;
+      onChange((p) => ({
+        ...p,
+        textLayers: p.textLayers.map((l) =>
+          l.id === id ? { ...l, x: Math.round(pt.xPct), y: Math.round(pt.yPct) } : l
+        ),
+      }));
+    } else if (dragRef.current.kind === 'pip-media') {
+      onChange((p) => ({
+        ...p,
+        pipMedia: {
+          ...p.pipMedia,
+          position: 'custom',
+          x: Math.round(pt.xPct),
+          y: Math.round(pt.yPct),
+        },
+      }));
+    } else if (dragRef.current.kind === 'sticker-image') {
+      onChange((p) => ({
+        ...p,
+        watermark: {
+          ...p.watermark,
+          imageX: Math.round(pt.xPct),
+          imageY: Math.round(pt.yPct),
+        },
+      }));
+    }
+  };
+
+  const handleCanvasPointerUp = () => {
+    dragRef.current = null;
+  };
+
+  const handleMainUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const isVideo = file.type.startsWith('video/');
+    onChange((p) => ({
+      ...p,
+      mainMedia: {
+        ...p.mainMedia,
+        type: isVideo ? 'video' : 'image',
+        url,
+        slideshowUrls: [],
+        name: file.name,
+      },
+    }));
+  };
+
+  const handleSlideshowUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    const urls = files.map((f) => URL.createObjectURL(f));
+    onChange((p) => ({
+      ...p,
+      mainMedia: {
+        ...p.mainMedia,
+        type: 'slideshow',
+        url: urls[0],
+        slideshowUrls: urls,
+        name: `${files.length} Photo Slideshow`,
+      },
+    }));
+  };
+
+  const handlePipUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (cameraActive) onStopCamera();
+    const url = URL.createObjectURL(file);
+    const isVideo = file.type.startsWith('video/');
+    onChange((p) => ({
+      ...p,
+      pipMedia: {
+        ...p.pipMedia,
+        enabled: true,
+        type: isVideo ? 'video' : 'image',
+        url,
+        name: file.name,
+      },
+    }));
+  };
+
+  const handleAddTextLayer = (customText?: string) => {
+    const txt = (customText ?? draftText).trim();
+    if (!txt) return;
+    const newLayer: TextLayer = {
+      id: `txt-${Date.now()}`,
+      text: txt,
+      fontFamily: fmtFont,
+      fontSize: fmtSize,
+      color: fmtColor,
+      bgColor: fmtTransparentBg ? 'transparent' : fmtBgColor,
+      bold: fmtBold,
+      italic: fmtItalic,
+      align: fmtAlign,
+      x: 50,
+      y: 26 + (project.textLayers.length % 4) * 11,
+    };
+    onChange((p) => ({ ...p, textLayers: [...p.textLayers, newLayer] }));
+    onSelectTarget({ kind: 'text-layer', id: newLayer.id });
+    setRecentTexts((prev) => [txt, ...prev.filter((t) => t !== txt)].slice(0, 12));
+    if (!customText) setDraftText('');
+  };
+
+  const updateSelectedLayer = (patch: Partial<TextLayer>) => {
+    if (!selectedLayerId) return;
+    onChange((p) => ({
+      ...p,
+      textLayers: p.textLayers.map((l) => (l.id === selectedLayerId ? { ...l, ...patch } : l)),
+    }));
+  };
+
+  const startVoRecord = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      voChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) voChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(voChunksRef.current, { type: 'audio/webm' });
+        const url = URL.createObjectURL(blob);
+        stream.getTracks().forEach((t) => t.stop());
+        onChange((p) => ({ ...p, audio: { ...p.audio, voiceOverUrl: url } }));
+      };
+      voRecorderRef.current = rec;
+      rec.start();
+      setVoError(null);
+      setVoSeconds(0);
+      setIsRecordingVo(true);
+      voTimerRef.current = window.setInterval(() => setVoSeconds((s) => s + 1), 1000);
+    } catch {
+      setVoError('Microphone permission is required for voice-over recording.');
+    }
+  };
+
+  const stopVoRecord = () => {
+    voRecorderRef.current?.stop();
+    setIsRecordingVo(false);
+    if (voTimerRef.current) {
+      clearInterval(voTimerRef.current);
+      voTimerRef.current = null;
+    }
+  };
+
+  const toggleTts = () => {
+    if (!('speechSynthesis' in window)) return;
+    if (ttsSpeaking) {
+      window.speechSynthesis.cancel();
+      setTtsSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(project.audio.ttsScript || project.headline.title);
+    utter.lang = project.audio.ttsLang;
+    utter.rate = project.audio.ttsRate;
+    utter.onend = () => setTtsSpeaking(false);
+    utter.onerror = () => setTtsSpeaking(false);
+    setTtsSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const dockTools: { id: EditorTool; label: string; icon: React.ReactNode }[] = [
+    { id: 'bgm', label: 'BGM', icon: <Music size={17} /> },
+    { id: 'voice', label: 'Voice', icon: <Mic size={17} /> },
+    { id: 'logo', label: 'Logo', icon: <ImageIcon size={17} /> },
+    { id: 'scroll', label: 'Scroll', icon: <MoveHorizontal size={17} /> },
+    { id: 'lband', label: 'L Band', icon: <Layers size={17} /> },
+    { id: 'sticker', label: 'Sticker', icon: <Type size={17} /> },
+    { id: 'frame', label: 'Frame', icon: <RefreshCw size={17} /> },
+  ];
+
+  // Contextual Inspector when any canvas zone is tapped
+  const renderSelectedInspector = () => {
+    if (!selectedTarget) return null;
+
+    const closeHeader = (title: string) => (
+      <div className="ui-card-title">
+        <span style={{ color: '#7e2d40' }}>Editing: {title}</span>
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ width: 26, height: 26 }}
+          onClick={() => onSelectTarget(null)}
+        >
+          <X size={15} />
+        </button>
+      </div>
+    );
+
+    if (selectedTarget.kind === 'top-bar') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Top Header Bar')}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Show Top Header Bar</span>
+            <input
+              type="checkbox"
+              checked={project.topBar.enabled}
+              onChange={(e) =>
+                onChange((p) => ({ ...p, topBar: { ...p.topBar, enabled: e.target.checked } }))
+              }
+            />
+          </div>
+          <div className="ui-field">
+            <label>Top Header Text</label>
+            <input
+              type="text"
+              value={project.topBar.text}
+              onChange={(e) =>
+                onChange((p) => ({ ...p, topBar: { ...p.topBar, text: e.target.value } }))
+              }
+            />
+          </div>
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Bar Color</label>
+              <input
+                type="color"
+                value={project.topBar.bgColor}
+                onChange={(e) =>
+                  onChange((p) => ({ ...p, topBar: { ...p.topBar, bgColor: e.target.value } }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Text Color</label>
+              <input
+                type="color"
+                value={project.topBar.textColor}
+                onChange={(e) =>
+                  onChange((p) => ({ ...p, topBar: { ...p.topBar, textColor: e.target.value } }))
+                }
+              />
+            </div>
+          </div>
+          <div className="ui-field" style={{ marginBottom: 0 }}>
+            <label>Text Size ({Math.round(project.topBar.fontSize * 100)}%)</label>
+            <input
+              type="range"
+              min={0.65}
+              max={1.4}
+              step={0.05}
+              value={project.topBar.fontSize}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  topBar: { ...p.topBar, fontSize: parseFloat(e.target.value) },
+                }))
+              }
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'story-panel') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Story Box Panel')}
+          <div className="ui-field">
+            <label>Story Paragraph Text</label>
+            <textarea
+              rows={3}
+              value={project.headline.storyBody}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  headline: { ...p.headline, storyBody: e.target.value },
+                }))
+              }
+            />
+          </div>
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Font Size ({Math.round(project.headline.storyFontSize * 100)}%)</label>
+              <input
+                type="range"
+                min={0.65}
+                max={1.5}
+                step={0.05}
+                value={project.headline.storyFontSize}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, storyFontSize: parseFloat(e.target.value) },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Alignment</label>
+              <div className="ui-pill-row">
+                {(['left', 'center', 'right'] as const).map((al) => (
+                  <button
+                    key={al}
+                    type="button"
+                    className={`ui-pill ${project.headline.storyAlign === al ? 'active' : ''}`}
+                    onClick={() =>
+                      onChange((p) => ({ ...p, headline: { ...p.headline, storyAlign: al } }))
+                    }
+                  >
+                    {al}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+            <div className="ui-field">
+              <label>Top Bg</label>
+              <input
+                type="color"
+                value={project.headline.storyBgTop}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, storyBgTop: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Bottom Bg</label>
+              <input
+                type="color"
+                value={project.headline.storyBgBottom}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, storyBgBottom: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Text</label>
+              <input
+                type="color"
+                value={project.headline.storyTextColor}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, storyTextColor: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'sticker-image' && project.watermark.imageUrl) {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Overlay Sticker / QR Image (Drag on Preview)')}
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Size ({project.watermark.imageScale}%)</label>
+              <input
+                type="range"
+                min={6}
+                max={45}
+                value={project.watermark.imageScale}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    watermark: { ...p.watermark, imageScale: parseInt(e.target.value, 10) },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Opacity ({Math.round(project.watermark.opacity * 100)}%)</label>
+              <input
+                type="range"
+                min={0.2}
+                max={1}
+                step={0.05}
+                value={project.watermark.opacity}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    watermark: { ...p.watermark, opacity: parseFloat(e.target.value) },
+                  }))
+                }
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            className="ui-btn"
+            onClick={() => {
+              onChange((p) => ({ ...p, watermark: { ...p.watermark, imageUrl: null } }));
+              onSelectTarget(null);
+            }}
+          >
+            <Trash2 size={14} /> Remove Sticker Image
+          </button>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'main-media') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Main Video / Photo / Slideshow')}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <button
+              type="button"
+              className="ui-btn primary"
+              onClick={() => mainFileInputRef.current?.click()}
+            >
+              <Video size={14} /> Video / Photo
+            </button>
+            <label className="ui-btn" style={{ cursor: 'pointer' }}>
+              <ImageIcon size={14} /> Multi-Photo Slideshow
+              <input type="file" accept="image/*" multiple hidden onChange={handleSlideshowUpload} />
+            </label>
+            {project.mainMedia.url && (
+              <button
+                type="button"
+                className="ui-btn"
+                onClick={() =>
+                  onChange((p) => ({
+                    ...p,
+                    mainMedia: {
+                      ...p.mainMedia,
+                      type: 'demo',
+                      url: null,
+                      slideshowUrls: [],
+                      name: 'Empty Slot',
+                    },
+                  }))
+                }
+              >
+                <Trash2 size={14} /> Clear
+              </button>
+            )}
+          </div>
+          {project.mainMedia.type === 'slideshow' && (
+            <div className="ui-field">
+              <label>
+                Slide Duration ({project.mainMedia.slideDurationSec}s •{' '}
+                {project.mainMedia.slideshowUrls.length} photos)
+              </label>
+              <div className="ui-pill-row">
+                {[3, 4, 5, 6].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    className={`ui-pill ${project.mainMedia.slideDurationSec === sec ? 'active' : ''}`}
+                    onClick={() =>
+                      onChange((p) => ({
+                        ...p,
+                        mainMedia: { ...p.mainMedia, slideDurationSec: sec },
+                      }))
+                    }
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {project.mainMedia.type === 'demo' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Animated Studio Backdrop</span>
+              <input
+                type="checkbox"
+                checked={project.mainMedia.useStudioBackdrop}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    mainMedia: { ...p.mainMedia, useStudioBackdrop: e.target.checked },
+                  }))
+                }
+              />
+            </div>
+          )}
+          <div className="ui-field">
+            <label>Framing Mode</label>
+            <div className="ui-pill-row">
+              {(['cover', 'blur-bg', 'contain'] as MediaFitMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`ui-pill ${project.mainMedia.fitMode === m ? 'active' : ''}`}
+                  onClick={() =>
+                    onChange((p) => ({ ...p, mainMedia: { ...p.mainMedia, fitMode: m } }))
+                  }
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+          {(project.mainMedia.type === 'image' || project.mainMedia.type === 'slideshow') && (
+            <div className="ui-field">
+              <label>Photo Motion (Ken Burns)</label>
+              <div className="ui-pill-row">
+                {(
+                  [
+                    { id: 'none', label: 'Static' },
+                    { id: 'zoom-in', label: 'Zoom In' },
+                    { id: 'zoom-out', label: 'Zoom Out' },
+                    { id: 'pan', label: 'Slow Pan' },
+                  ] as const
+                ).map((kb) => (
+                  <button
+                    key={kb.id}
+                    type="button"
+                    className={`ui-pill ${project.mainMedia.kenBurns === kb.id ? 'active' : ''}`}
+                    onClick={() =>
+                      onChange((p) => ({
+                        ...p,
+                        mainMedia: { ...p.mainMedia, kenBurns: kb.id },
+                      }))
+                    }
+                  >
+                    {kb.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {project.mainMedia.type === 'video' && (
+            <>
+              <div className="ui-field">
+                <label>Playback Speed</label>
+                <div className="ui-pill-row">
+                  {[0.5, 1, 1.25, 1.5, 2].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={`ui-pill ${project.mainMedia.playbackRate === spd ? 'active' : ''}`}
+                      onClick={() =>
+                        onChange((p) => ({
+                          ...p,
+                          mainMedia: { ...p.mainMedia, playbackRate: spd },
+                        }))
+                      }
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="ui-field">
+                <label>
+                  Video Volume ({project.mainMedia.muted ? 'Muted' : `${Math.round(project.mainMedia.volume * 100)}%`})
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={project.mainMedia.muted ? 0 : project.mainMedia.volume}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    onChange((p) => ({
+                      ...p,
+                      mainMedia: { ...p.mainMedia, volume: v, muted: v === 0 },
+                    }));
+                  }}
+                />
+              </div>
+            </>
+          )}
+
+          {/* Color Filter Presets & Sliders */}
+          <div className="ui-field" style={{ marginTop: 6 }}>
+            <label>Color Filter</label>
+            <div className="ui-pill-row">
+              {(
+                [
+                  { id: 'none', label: 'Original', b: 100, c: 100, s: 100 },
+                  { id: 'crisp', label: 'Studio Crisp', b: 106, c: 118, s: 112 },
+                  { id: 'warm', label: 'Cinema Warm', b: 102, c: 110, s: 115 },
+                  { id: 'urgent', label: 'High Contrast', b: 96, c: 132, s: 125 },
+                  { id: 'bw', label: 'Archive B&W', b: 104, c: 122, s: 0 },
+                ] as const
+              ).map((fp) => (
+                <button
+                  key={fp.id}
+                  type="button"
+                  className={`ui-pill ${project.videoFilter.preset === fp.id ? 'active' : ''}`}
+                  onClick={() =>
+                    onChange((p) => ({
+                      ...p,
+                      videoFilter: {
+                        preset: fp.id,
+                        brightness: fp.b,
+                        contrast: fp.c,
+                        saturate: fp.s,
+                      },
+                    }))
+                  }
+                >
+                  {fp.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 4 }}>
+            <div className="ui-field" style={{ marginBottom: 0 }}>
+              <label>Bright ({project.videoFilter.brightness}%)</label>
+              <input
+                type="range"
+                min={60}
+                max={140}
+                value={project.videoFilter.brightness}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    videoFilter: { ...p.videoFilter, brightness: parseInt(e.target.value, 10) },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field" style={{ marginBottom: 0 }}>
+              <label>Contrast ({project.videoFilter.contrast}%)</label>
+              <input
+                type="range"
+                min={70}
+                max={150}
+                value={project.videoFilter.contrast}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    videoFilter: { ...p.videoFilter, contrast: parseInt(e.target.value, 10) },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field" style={{ marginBottom: 0 }}>
+              <label>Color ({project.videoFilter.saturate}%)</label>
+              <input
+                type="range"
+                min={0}
+                max={180}
+                value={project.videoFilter.saturate}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    videoFilter: { ...p.videoFilter, saturate: parseInt(e.target.value, 10) },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'dual-captions') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Split Box Labels')}
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Left Label</label>
+              <input
+                type="text"
+                value={project.headline.leftCaption}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, leftCaption: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Right Label</label>
+              <input
+                type="text"
+                value={project.headline.rightCaption}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, rightCaption: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Strip Color</label>
+              <input
+                type="color"
+                value={project.headline.captionBg}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, captionBg: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Text Color</label>
+              <input
+                type="color"
+                value={project.headline.captionTextColor}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, captionTextColor: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'lower-headline') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Lower-Third Breaking Banner')}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Show Headline Banner</span>
+            <input
+              type="checkbox"
+              checked={project.headline.enabled}
+              onChange={(e) =>
+                onChange((p) => ({ ...p, headline: { ...p.headline, enabled: e.target.checked } }))
+              }
+            />
+          </div>
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Left Badge Text</label>
+              <input
+                type="text"
+                value={project.headline.badgeLabel}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, badgeLabel: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Font Size ({Math.round(project.headline.fontSize * 100)}%)</label>
+              <input
+                type="range"
+                min={0.7}
+                max={1.4}
+                step={0.05}
+                value={project.headline.fontSize}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, fontSize: parseFloat(e.target.value) },
+                  }))
+                }
+              />
+            </div>
+          </div>
+          <div className="ui-field">
+            <label>Headline Text</label>
+            <input
+              type="text"
+              value={project.headline.title}
+              onChange={(e) =>
+                onChange((p) => ({ ...p, headline: { ...p.headline, title: e.target.value } }))
+              }
+            />
+          </div>
+          <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr' }}>
+            <div className="ui-field">
+              <label>Badge Bg</label>
+              <input
+                type="color"
+                value={project.headline.badgeBg}
+                onChange={(e) =>
+                  onChange((p) => ({ ...p, headline: { ...p.headline, badgeBg: e.target.value } }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Badge Txt</label>
+              <input
+                type="color"
+                value={project.headline.badgeTextColor}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, badgeTextColor: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Banner Bg</label>
+              <input
+                type="color"
+                value={project.headline.bannerBg}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, bannerBg: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Text</label>
+              <input
+                type="color"
+                value={project.headline.textColor}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    headline: { ...p.headline, textColor: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'info-widget') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('Weather / Score / Market Pill')}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Show Info Pill on Screen</span>
+            <input
+              type="checkbox"
+              checked={project.infoWidget.enabled}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  infoWidget: { ...p.infoWidget, enabled: e.target.checked },
+                }))
+              }
+            />
+          </div>
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Label (e.g. DELHI / IND)</label>
+              <input
+                type="text"
+                value={project.infoWidget.label}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    infoWidget: { ...p.infoWidget, label: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Value (e.g. 26°C / 248-3)</label>
+              <input
+                type="text"
+                value={project.infoWidget.value}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    infoWidget: { ...p.infoWidget, value: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+          <div className="ui-field" style={{ marginBottom: 0 }}>
+            <label>Pill Background</label>
+            <input
+              type="color"
+              value={project.infoWidget.bgColor}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  infoWidget: { ...p.infoWidget, bgColor: e.target.value },
+                }))
+              }
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedTarget.kind === 'live-badge') {
+      return (
+        <div className="ui-card" style={{ borderColor: '#7e2d40' }}>
+          {closeHeader('LIVE Status Pill')}
+          <div className="ui-grid-2">
+            <div className="ui-field">
+              <label>Badge Text (clear to hide)</label>
+              <input
+                type="text"
+                value={project.channel.badgeText}
+                onChange={(e) =>
+                  onChange((p) => ({ ...p, channel: { ...p.channel, badgeText: e.target.value } }))
+                }
+              />
+            </div>
+            <div className="ui-field">
+              <label>Pill Bg Color</label>
+              <input
+                type="color"
+                value={project.channel.badgeBg}
+                onChange={(e) =>
+                  onChange((p) => ({ ...p, channel: { ...p.channel, badgeBg: e.target.value } }))
+                }
+              />
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Blinking Red Dot</span>
+            <input
+              type="checkbox"
+              checked={project.channel.showLiveDot}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  channel: { ...p.channel, showLiveDot: e.target.checked },
+                }))
+              }
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Show Live Clock</span>
+            <input
+              type="checkbox"
+              checked={project.channel.showClock}
+              onChange={(e) =>
+                onChange((p) => ({
+                  ...p,
+                  channel: { ...p.channel, showClock: e.target.checked },
+                }))
+              }
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <>
+      <input
+        ref={mainFileInputRef}
+        type="file"
+        accept="video/*,image/*"
+        hidden
+        onChange={handleMainUpload}
+      />
+
+      {/* Editor Top Bar */}
+      <header className="editor-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
+            <ArrowLeft size={21} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onUndo}
+            disabled={!canUndo}
+            title="Undo"
+            style={{ width: 30, height: 30, opacity: canUndo ? 1 : 0.35 }}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRedo}
+            disabled={!canRedo}
+            title="Redo"
+            style={{ width: 30, height: 30, opacity: canRedo ? 1 : 0.35 }}
+          >
+            <Redo2 size={16} />
+          </button>
+        </div>
+
+        <select
+          className="res-select"
+          value={project.resolution}
+          onChange={(e) => {
+            const res = e.target.value as ResolutionPreset;
+            onChange((p) => ({
+              ...p,
+              resolution: res,
+              aspectRatio: RESOLUTION_MAP[res].aspectRatio,
+            }));
+          }}
+        >
+          {(Object.keys(RESOLUTION_MAP) as ResolutionPreset[]).map((r) => (
+            <option key={r} value={r}>
+              {RESOLUTION_MAP[r].label}
+            </option>
+          ))}
+        </select>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onSaveProject}
+            title="Save Draft"
+            style={{ width: 32, height: 32 }}
+          >
+            <Save size={17} />
+          </button>
+          <button
+            type="button"
+            className="maroon-pill-btn"
+            onClick={() => setShowExportModal(true)}
+          >
+            <Upload size={14} /> Export
+          </button>
+        </div>
+      </header>
+
+      <div className="editor-workspace">
+        {/* Interactive Preview Stage */}
+        <section className="editor-preview-wrap">
+          {!isPreviewCollapsed && !keyboardOpen && (
+            <div className="canvas-box">
+              <canvas
+                ref={canvasRef}
+                className="editor-canvas"
+                style={{
+                  touchAction: 'none',
+                  cursor: 'pointer',
+                  maxHeight: isFullscreenPreview ? '74dvh' : undefined,
+                }}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+              />
+              {mainBoxCenter.visible && project.mainMedia.type === 'demo' && (
+                <button
+                  type="button"
+                  className="canvas-pencil-btn"
+                  style={{ left: mainBoxCenter.left, top: mainBoxCenter.top, transform: 'translate(-50%, -50%)' }}
+                  title="Add video or photo"
+                  onClick={() => mainFileInputRef.current?.click()}
+                >
+                  <Pencil size={16} />
+                </button>
+              )}
+              {project.mainMedia.type !== 'demo' && (
+                <button
+                  type="button"
+                  onClick={() => mainFileInputRef.current?.click()}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    bottom: 10,
+                    border: 'none',
+                    borderRadius: 999,
+                    background: 'rgba(20, 20, 24, 0.78)',
+                    color: '#fff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '5px 10px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Pencil size={11} /> Swap Media
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="transport-strip">
+            <div className="timer-chip">
+              <Timer size={15} />
+              <span>{formatClock(elapsedSeconds)}</span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <button
+                type="button"
+                className={`ui-pill ${isPreviewCollapsed ? 'active' : ''}`}
+                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                onClick={() => setIsPreviewCollapsed((v) => !v)}
+                title={isPreviewCollapsed ? 'Show Preview' : 'Minimize Preview while typing'}
+              >
+                {isPreviewCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${showSafeGuides ? 'active' : ''}`}
+                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                onClick={onToggleSafeGuides}
+                title="Toggle Broadcast Safe Guides"
+              >
+                <Grid3X3 size={13} />
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${isFullscreenPreview ? 'active' : ''}`}
+                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                onClick={() => {
+                  setIsPreviewCollapsed(false);
+                  setIsFullscreenPreview((v) => !v);
+                }}
+                title="Expand Preview"
+              >
+                <Maximize2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="soft-pill-btn"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '6px 10px',
+                  fontSize: 12,
+                }}
+                onClick={() => setShowTimelineModal(true)}
+              >
+                <TrendingUp size={13} /> Tracks
+              </button>
+
+              <button type="button" className="maroon-pill-btn" onClick={onTogglePlay}>
+                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                {isPlaying ? 'Pause' : 'Preview'}
+              </button>
+            </div>
+          </div>
+
+          {/* Video Scrubber when main video is loaded */}
+          {!isPreviewCollapsed && !keyboardOpen && project.mainMedia.type === 'video' && videoDuration > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#5d5155', minWidth: 34 }}>
+                {formatClock(Math.floor(videoTime))}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={videoDuration}
+                step={0.1}
+                value={videoTime}
+                onChange={(e) => onSeekMainVideo(parseFloat(e.target.value))}
+                style={{ margin: 0, flex: 1 }}
+              />
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#5d5155', minWidth: 34 }}>
+                {formatClock(Math.floor(videoDuration))}
+              </span>
+            </div>
+          )}
+
+          {/* Quick Zone Selector Pills */}
+          <div className="zone-strip">
+            {(
+              [
+                { label: 'Top Bar', target: { kind: 'top-bar' }, tool: 'sticker' as EditorTool },
+                { label: 'Video', target: { kind: 'main-media' }, tool: 'sticker' as EditorTool },
+                { label: 'Story Box', target: { kind: 'story-panel' }, tool: 'sticker' as EditorTool },
+                { label: 'Headline', target: { kind: 'lower-headline' }, tool: 'sticker' as EditorTool },
+                { label: 'Ticker', target: { kind: 'ticker' }, tool: 'scroll' as EditorTool },
+                { label: 'Logo', target: { kind: 'logo' }, tool: 'logo' as EditorTool },
+                { label: 'LIVE Pill', target: { kind: 'live-badge' }, tool: 'logo' as EditorTool },
+                { label: 'Weather/Score', target: { kind: 'info-widget' }, tool: 'logo' as EditorTool },
+              ] as { label: string; target: EditableTarget; tool: EditorTool }[]
+            ).map((z) => {
+              const isSel = selectedTarget?.kind === z.target.kind;
+              return (
+                <button
+                  key={z.label}
+                  type="button"
+                  className={`ui-pill ${isSel ? 'active' : ''}`}
+                  style={{ flexShrink: 0, fontSize: 11, padding: '4px 10px' }}
+                  onClick={() => {
+                    onSelectTarget(z.target);
+                    setActiveTool(z.tool);
+                  }}
+                >
+                  {z.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Active Tool & Direct Element Inspector */}
+        <section
+          ref={controlsRef}
+          className="editor-controls"
+          onFocusCapture={(e) => {
+            if (window.innerWidth < 900) {
+              const tag = (e.target as HTMLElement)?.tagName;
+              if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                const type = (e.target as HTMLInputElement).type;
+                if (type !== 'range' && type !== 'checkbox' && type !== 'color') {
+                  setKeyboardOpen(true);
+                }
+              }
+            }
+          }}
+        >
+          {(keyboardOpen || isPreviewCollapsed) && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: '#f8ecef',
+                border: '1px solid #e2cdd4',
+                borderRadius: 9,
+                padding: '6px 10px',
+                marginBottom: 8,
+              }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#7e2d40' }}>
+                Typing Mode (Preview Minimized)
+              </span>
+              <button
+                type="button"
+                className="maroon-pill-btn"
+                style={{ padding: '4px 10px', fontSize: 11.5 }}
+                onClick={() => {
+                  (document.activeElement as HTMLElement | null)?.blur?.();
+                  setKeyboardOpen(false);
+                  setIsPreviewCollapsed(false);
+                }}
+              >
+                Done • Show Preview
+              </button>
+            </div>
+          )}
+          {renderSelectedInspector()}
+
+          {activeTool === 'sticker' && (
+            <>
+              {/* Formatting Toolbar */}
+              <div className="fmt-toolbar">
+                <select
+                  className="fmt-chip"
+                  value={activeLayer?.fontFamily ?? fmtFont}
+                  onChange={(e) => {
+                    const f = e.target.value as TextLayer['fontFamily'];
+                    setFmtFont(f);
+                    updateSelectedLayer({ fontFamily: f });
+                  }}
+                >
+                  <option value="Inter">Arial / Sans</option>
+                  <option value="Oswald">Headline Bold</option>
+                  <option value="Noto Sans Devanagari">Hindi / देवनागरी</option>
+                </select>
+
+                <button
+                  type="button"
+                  className="fmt-chip"
+                  onClick={() => {
+                    const next = Math.max(18, (activeLayer?.fontSize ?? fmtSize) - 4);
+                    setFmtSize(next);
+                    updateSelectedLayer({ fontSize: next });
+                  }}
+                >
+                  -
+                </button>
+                <span className="fmt-chip" style={{ minWidth: 36, justifyContent: 'center' }}>
+                  {activeLayer?.fontSize ?? fmtSize}
+                </span>
+                <button
+                  type="button"
+                  className="fmt-chip"
+                  onClick={() => {
+                    const next = Math.min(110, (activeLayer?.fontSize ?? fmtSize) + 4);
+                    setFmtSize(next);
+                    updateSelectedLayer({ fontSize: next });
+                  }}
+                >
+                  +
+                </button>
+
+                <input
+                  type="color"
+                  title="Text Color"
+                  value={activeLayer?.color ?? fmtColor}
+                  onChange={(e) => {
+                    setFmtColor(e.target.value);
+                    updateSelectedLayer({ color: e.target.value });
+                  }}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    padding: 2,
+                    borderRadius: 7,
+                    border: '1px solid #d9ced2',
+                    flexShrink: 0,
+                  }}
+                />
+
+                <button
+                  type="button"
+                  className={`fmt-chip ${(activeLayer?.bold ?? fmtBold) ? 'active' : ''}`}
+                  onClick={() => {
+                    const b = !(activeLayer?.bold ?? fmtBold);
+                    setFmtBold(b);
+                    updateSelectedLayer({ bold: b });
+                  }}
+                >
+                  B
+                </button>
+
+                <button
+                  type="button"
+                  className={`fmt-chip ${(activeLayer?.italic ?? fmtItalic) ? 'active' : ''}`}
+                  onClick={() => {
+                    const it = !(activeLayer?.italic ?? fmtItalic);
+                    setFmtItalic(it);
+                    updateSelectedLayer({ italic: it });
+                  }}
+                >
+                  <i>I</i>
+                </button>
+
+                <button
+                  type="button"
+                  className="fmt-chip"
+                  onClick={() => {
+                    const curr = activeLayer?.align ?? fmtAlign;
+                    const next = curr === 'left' ? 'center' : curr === 'center' ? 'right' : 'left';
+                    setFmtAlign(next);
+                    updateSelectedLayer({ align: next });
+                  }}
+                >
+                  {(activeLayer?.align ?? fmtAlign) === 'left' ? (
+                    <AlignLeft size={14} />
+                  ) : (activeLayer?.align ?? fmtAlign) === 'right' ? (
+                    <AlignRight size={14} />
+                  ) : (
+                    <AlignCenter size={14} />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className={`fmt-chip ${showLayerPosControls ? 'active' : ''}`}
+                  onClick={() => setShowLayerPosControls((v) => !v)}
+                  title="Text Background & Position"
+                >
+                  <SlidersHorizontal size={14} />
+                </button>
+              </div>
+
+              {/* Type or Paste Text + Add */}
+              <div className="text-add-row">
+                <textarea
+                  rows={2}
+                  className="text-add-input"
+                  placeholder="Type or Paste Text"
+                  value={activeLayer ? activeLayer.text : draftText}
+                  onChange={(e) => {
+                    if (activeLayer) {
+                      updateSelectedLayer({ text: e.target.value });
+                    } else {
+                      setDraftText(e.target.value);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="add-dark-btn"
+                  onClick={() => {
+                    if (activeLayer) {
+                      onSelectTarget(null);
+                    } else {
+                      handleAddTextLayer();
+                    }
+                  }}
+                >
+                  {activeLayer ? <Save size={17} /> : <Plus size={18} />}
+                  <span>{activeLayer ? 'Done' : 'Add'}</span>
+                </button>
+              </div>
+
+              {/* Sub-tabs: Text (N) | Recent (N) | Stock */}
+              <div className="subtab-row">
+                <button
+                  type="button"
+                  className={`subtab-btn ${textSubTab === 'text' ? 'active' : ''}`}
+                  onClick={() => setTextSubTab('text')}
+                >
+                  Text ({project.textLayers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`subtab-btn ${textSubTab === 'recent' ? 'active' : ''}`}
+                  onClick={() => setTextSubTab('recent')}
+                >
+                  Recent ({recentTexts.length})
+                </button>
+                <button
+                  type="button"
+                  className={`subtab-btn ${textSubTab === 'stock' ? 'active' : ''}`}
+                  onClick={() => setTextSubTab('stock')}
+                >
+                  Stock
+                </button>
+              </div>
+
+              {showLayerPosControls && activeLayer && (
+                <div className="ui-card">
+                  <div className="ui-card-title">
+                    <span>Selected Text Box (Drag on Preview)</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="ui-btn"
+                        style={{ padding: '5px 8px', fontSize: 11.5 }}
+                        onClick={() => {
+                          const clone: TextLayer = {
+                            ...activeLayer,
+                            id: `txt-${Date.now()}`,
+                            y: Math.min(88, activeLayer.y + 8),
+                          };
+                          onChange((p) => ({ ...p, textLayers: [...p.textLayers, clone] }));
+                          onSelectTarget({ kind: 'text-layer', id: clone.id });
+                        }}
+                      >
+                        <Copy size={12} /> Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn"
+                        style={{ padding: '5px 8px', fontSize: 11.5 }}
+                        onClick={() => {
+                          onChange((p) => ({
+                            ...p,
+                            textLayers: p.textLayers.filter((l) => l.id !== activeLayer.id),
+                          }));
+                          onSelectTarget(null);
+                        }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ui-pill-row" style={{ marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className="ui-pill"
+                      onClick={() => updateSelectedLayer({ x: 50 })}
+                    >
+                      Center X
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-pill"
+                      onClick={() => updateSelectedLayer({ y: 50 })}
+                    >
+                      Center Y
+                    </button>
+                  </div>
+                  <div className="ui-grid-2">
+                    <div className="ui-field">
+                      <label>X ({activeLayer.x}%)</label>
+                      <input
+                        type="range"
+                        min={5}
+                        max={95}
+                        value={activeLayer.x}
+                        onChange={(e) => updateSelectedLayer({ x: parseInt(e.target.value, 10) })}
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label>Y ({activeLayer.y}%)</label>
+                      <input
+                        type="range"
+                        min={8}
+                        max={90}
+                        value={activeLayer.y}
+                        onChange={(e) => updateSelectedLayer({ y: parseInt(e.target.value, 10) })}
+                      />
+                    </div>
+                  </div>
+                  <div className="ui-grid-2">
+                    <div className="ui-field">
+                      <label>Box Background</label>
+                      <input
+                        type="color"
+                        value={
+                          activeLayer.bgColor === 'transparent' ? '#7e2d40' : activeLayer.bgColor
+                        }
+                        onChange={(e) => {
+                          setFmtBgColor(e.target.value);
+                          setFmtTransparentBg(false);
+                          updateSelectedLayer({ bgColor: e.target.value });
+                        }}
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label>Transparent Bg</label>
+                      <button
+                        type="button"
+                        className={`ui-btn ${activeLayer.bgColor === 'transparent' ? 'primary' : ''}`}
+                        onClick={() => {
+                          const next = activeLayer.bgColor !== 'transparent';
+                          setFmtTransparentBg(next);
+                          updateSelectedLayer({ bgColor: next ? 'transparent' : fmtBgColor });
+                        }}
+                      >
+                        {activeLayer.bgColor === 'transparent' ? 'Transparent ON' : 'Solid Box'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {textSubTab === 'text' && (
+                <>
+                  <div className="ui-card">
+                    <div className="ui-card-title">
+                      <span>All Broadcast Text & Watermark</span>
+                    </div>
+                    <div className="ui-grid-2">
+                      <div className="ui-field">
+                        <label>Top Header Strip</label>
+                        <input
+                          type="text"
+                          value={project.topBar.text}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              topBar: { ...p.topBar, text: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="ui-field">
+                        <label>Lower-Third Badge</label>
+                        <input
+                          type="text"
+                          value={project.headline.badgeLabel}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              headline: { ...p.headline, badgeLabel: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="ui-field">
+                      <label>Bottom Breaking Headline</label>
+                      <input
+                        type="text"
+                        value={project.headline.title}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            headline: { ...p.headline, title: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="ui-grid-2">
+                      <div className="ui-field">
+                        <label>Watermark Handle</label>
+                        <input
+                          type="text"
+                          placeholder="@YourChannel"
+                          value={project.watermark.customText}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              watermark: { ...p.watermark, customText: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="ui-field">
+                        <label>Watermark Opacity ({Math.round(project.watermark.opacity * 100)}%)</label>
+                        <input
+                          type="range"
+                          min={0.2}
+                          max={1}
+                          step={0.05}
+                          value={project.watermark.opacity}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              watermark: { ...p.watermark, opacity: parseFloat(e.target.value) },
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="ui-field" style={{ marginBottom: 8 }}>
+                      <label>Sticker Stamp</label>
+                      <div className="ui-pill-row">
+                        {WATERMARK_BADGES.map((b) => (
+                          <button
+                            key={b || 'none'}
+                            type="button"
+                            className={`ui-pill ${project.watermark.badge === b ? 'active' : ''}`}
+                            onClick={() =>
+                              onChange((p) => ({ ...p, watermark: { ...p.watermark, badge: b } }))
+                            }
+                          >
+                            {b || 'None'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                        <ImageIcon size={14} /> Upload Sticker / QR PNG
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            onChange((p) => ({
+                              ...p,
+                              watermark: { ...p.watermark, imageUrl: URL.createObjectURL(f) },
+                            }));
+                            onSelectTarget({ kind: 'sticker-image' });
+                          }}
+                        />
+                      </label>
+                      {project.watermark.imageUrl && (
+                        <button
+                          type="button"
+                          className="ui-btn"
+                          onClick={() => onSelectTarget({ kind: 'sticker-image' })}
+                        >
+                          Edit Sticker
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {project.textLayers.map((layer) => (
+                    <div
+                      key={layer.id}
+                      className="ui-card"
+                      style={{
+                        borderColor: selectedLayerId === layer.id ? '#7e2d40' : undefined,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                      onClick={() => {
+                        onSelectTarget({ kind: 'text-layer', id: layer.id });
+                        setShowLayerPosControls(true);
+                      }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                        {layer.text}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onChange((p) => ({
+                            ...p,
+                            textLayers: p.textLayers.filter((l) => l.id !== layer.id),
+                          }));
+                          if (selectedLayerId === layer.id) onSelectTarget(null);
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {textSubTab === 'recent' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {recentTexts.map((rt) => (
+                    <div
+                      key={rt}
+                      className="ui-card"
+                      style={{
+                        marginBottom: 0,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>{rt}</span>
+                      <button
+                        type="button"
+                        className="maroon-pill-btn"
+                        onClick={() => handleAddTextLayer(rt)}
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {textSubTab === 'stock' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {STOCK_NEWS_LINES.map((line) => (
+                    <div
+                      key={line}
+                      className="ui-card"
+                      style={{
+                        marginBottom: 0,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, fontWeight: 600 }}>{line}</span>
+                      <button
+                        type="button"
+                        className="maroon-pill-btn"
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            headline: { ...p.headline, title: line },
+                          }))
+                        }
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTool === 'bgm' && (
+            <>
+            <div className="ui-card">
+              <div className="ui-card-title">
+                <span>Background Music (BGM)</span>
+              </div>
+              <div className="ui-pill-row" style={{ marginBottom: 10 }}>
+                {(
+                  [
+                    { id: 'none', label: 'Muted' },
+                    { id: 'builtin-breaking', label: 'Breaking Pulse' },
+                    { id: 'builtin-studio', label: 'Studio Bed' },
+                    { id: 'custom', label: 'Custom MP3' },
+                  ] as { id: BgmType; label: string }[]
+                ).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`ui-pill ${project.audio.bgmType === b.id ? 'active' : ''}`}
+                    onClick={() =>
+                      onChange((p) => ({ ...p, audio: { ...p.audio, bgmType: b.id } }))
+                    }
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="ui-btn" style={{ cursor: 'pointer', marginBottom: 10 }}>
+                <Music size={14} /> Upload Custom Audio
+                <input
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    onChange((p) => ({
+                      ...p,
+                      audio: {
+                        ...p.audio,
+                        bgmType: 'custom',
+                        bgmUrl: URL.createObjectURL(f),
+                        bgmName: f.name,
+                      },
+                    }));
+                  }}
+                />
+              </label>
+
+              <div className="ui-field" style={{ marginBottom: 0 }}>
+                <label>BGM Volume ({Math.round(project.audio.bgmVolume * 100)}%)</label>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={project.audio.bgmVolume}
+                  onChange={(e) =>
+                    onChange((p) => ({
+                      ...p,
+                      audio: { ...p.audio, bgmVolume: parseFloat(e.target.value) },
+                    }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="ui-card">
+              <div className="ui-card-title">
+                <span>Broadcast Sound Effects (SFX Pad)</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ui-btn primary"
+                  onClick={() => onPlaySfx('breaking')}
+                >
+                  Breaking Sting
+                </button>
+                <button type="button" className="ui-btn" onClick={() => onPlaySfx('alert')}>
+                  Alert Beep
+                </button>
+                <button type="button" className="ui-btn" onClick={() => onPlaySfx('whoosh')}>
+                  Swoosh Transition
+                </button>
+              </div>
+            </div>
+            </>
+          )}
+
+          {activeTool === 'voice' && (
+            <>
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span>Mic Voice-Over Recording</span>
+                  {isRecordingVo && <span style={{ color: '#dc2626' }}>REC {voSeconds}s</span>}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {!isRecordingVo ? (
+                    <button type="button" className="ui-btn primary" onClick={startVoRecord}>
+                      <Mic size={14} /> Record Voice-Over
+                    </button>
+                  ) : (
+                    <button type="button" className="ui-btn primary" onClick={stopVoRecord}>
+                      <Square size={14} /> Stop ({voSeconds}s)
+                    </button>
+                  )}
+                  {project.audio.voiceOverUrl && (
+                    <button
+                      type="button"
+                      className="ui-btn"
+                      onClick={() =>
+                        onChange((p) => ({ ...p, audio: { ...p.audio, voiceOverUrl: null } }))
+                      }
+                    >
+                      <Trash2 size={14} /> Clear
+                    </button>
+                  )}
+                </div>
+                {voError && (
+                  <p style={{ color: '#b91c1c', fontSize: 12, margin: '8px 0 0' }}>{voError}</p>
+                )}
+                {project.audio.voiceOverUrl && (
+                  <div style={{ marginTop: 10 }}>
+                    <audio
+                      controls
+                      src={project.audio.voiceOverUrl}
+                      style={{ width: '100%', height: 36 }}
+                    />
+                    <div className="ui-field" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <label>Voice-Over Volume ({Math.round(project.audio.voiceOverVolume * 100)}%)</label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        value={project.audio.voiceOverVolume}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            audio: { ...p.audio, voiceOverVolume: parseFloat(e.target.value) },
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span>AI Anchor Text-to-Speech (TTS)</span>
+                  <button
+                    type="button"
+                    className="ui-btn"
+                    onClick={() =>
+                      onChange((p) => ({
+                        ...p,
+                        audio: { ...p.audio, ttsScript: p.headline.title },
+                      }))
+                    }
+                  >
+                    Use Headline
+                  </button>
+                </div>
+                <div className="ui-field">
+                  <textarea
+                    rows={2}
+                    value={project.audio.ttsScript}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        audio: { ...p.audio, ttsScript: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <select
+                    value={project.audio.ttsLang}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        audio: { ...p.audio, ttsLang: e.target.value },
+                      }))
+                    }
+                    style={{
+                      border: '1px solid #dcd0d4',
+                      borderRadius: 8,
+                      padding: '7px 10px',
+                      background: '#fff',
+                    }}
+                  >
+                    <option value="hi-IN">Hindi (hi-IN)</option>
+                    <option value="en-IN">English (India)</option>
+                    <option value="en-US">English (US)</option>
+                  </select>
+                  <button type="button" className="ui-btn primary" onClick={toggleTts}>
+                    {ttsSpeaking ? <Square size={14} /> : <Volume2 size={14} />}
+                    {ttsSpeaking ? 'Stop' : 'Speak'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`ui-btn ${teleprompterRunning ? 'primary' : ''}`}
+                    onClick={() => setTeleprompterRunning((v) => !v)}
+                  >
+                    {teleprompterRunning ? 'Pause Prompter' : 'Auto Teleprompter'}
+                  </button>
+                </div>
+
+                {/* Scrolling Teleprompter Box */}
+                <div
+                  ref={teleprompterRef}
+                  style={{
+                    marginTop: 10,
+                    height: 86,
+                    overflowY: 'auto',
+                    background: '#111827',
+                    color: '#f8fafc',
+                    borderRadius: 9,
+                    padding: '10px 12px',
+                    fontSize: 16,
+                    fontWeight: 700,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ paddingBottom: 48 }}>
+                    {project.audio.ttsScript || project.headline.title}
+                  </div>
+                </div>
+                <div className="ui-field" style={{ marginTop: 6, marginBottom: 0 }}>
+                  <label>Teleprompter Scroll Speed ({teleprompterSpeed})</label>
+                  <input
+                    type="range"
+                    min={10}
+                    max={60}
+                    value={teleprompterSpeed}
+                    onChange={(e) => setTeleprompterSpeed(parseInt(e.target.value, 10))}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTool === 'logo' && (
+            <div className="ui-card">
+              <div className="ui-card-title">
+                <span>Channel Logo & Live Badge</span>
+              </div>
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Channel Name</label>
+                  <input
+                    type="text"
+                    value={project.channel.name}
+                    onChange={(e) =>
+                      onChange((p) => ({ ...p, channel: { ...p.channel, name: e.target.value } }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Location / Reporter Tag</label>
+                  <input
+                    type="text"
+                    value={project.channel.location}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        channel: { ...p.channel, location: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Live Pill Text</label>
+                  <input
+                    type="text"
+                    value={project.channel.badgeText}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        channel: { ...p.channel, badgeText: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Logo Position</label>
+                  <select
+                    value={project.channel.logoPosition}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        channel: {
+                          ...p.channel,
+                          logoPosition: e.target.value as 'top-left' | 'top-right',
+                        },
+                      }))
+                    }
+                  >
+                    <option value="top-right">Top Right</option>
+                    <option value="top-left">Top Left</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Logo Box Bg</label>
+                  <input
+                    type="color"
+                    value={project.channel.logoBg}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        channel: { ...p.channel, logoBg: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Live Pill Bg</label>
+                  <input
+                    type="color"
+                    value={project.channel.badgeBg}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        channel: { ...p.channel, badgeBg: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <label className="ui-btn primary" style={{ cursor: 'pointer' }}>
+                  <ImageIcon size={14} /> Upload Channel Logo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      onChange((p) => ({
+                        ...p,
+                        channel: { ...p.channel, logoUrl: URL.createObjectURL(f) },
+                      }));
+                    }}
+                  />
+                </label>
+                {project.channel.logoUrl && (
+                  <button
+                    type="button"
+                    className="ui-btn"
+                    onClick={() =>
+                      onChange((p) => ({ ...p, channel: { ...p.channel, logoUrl: null } }))
+                    }
+                  >
+                    Remove Logo
+                  </button>
+                )}
+                <button type="button" className="ui-btn" onClick={onSaveBrandDefaults}>
+                  <Save size={14} /> Save as Default Branding
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTool === 'scroll' && (
+            <div className="ui-card">
+              <div className="ui-card-title">
+                <span>Scrolling News Ticker</span>
+                <input
+                  type="checkbox"
+                  checked={project.ticker.enabled}
+                  onChange={(e) =>
+                    onChange((p) => ({
+                      ...p,
+                      ticker: { ...p.ticker, enabled: e.target.checked },
+                    }))
+                  }
+                />
+              </div>
+              <div className="ui-field">
+                <label>Scrolling Text</label>
+                <textarea
+                  rows={2}
+                  value={project.ticker.text}
+                  onChange={(e) =>
+                    onChange((p) => ({ ...p, ticker: { ...p.ticker, text: e.target.value } }))
+                  }
+                />
+              </div>
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Flash Tag (Left Pill)</label>
+                  <input
+                    type="text"
+                    value={project.ticker.labelText}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, labelText: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Speed ({project.ticker.speed} px/s)</label>
+                  <input
+                    type="range"
+                    min={40}
+                    max={220}
+                    value={project.ticker.speed}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, speed: parseInt(e.target.value, 10) },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+              <div className="ui-grid-2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr' }}>
+                <div className="ui-field">
+                  <label>Ticker Bg</label>
+                  <input
+                    type="color"
+                    value={project.ticker.bgColor}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, bgColor: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Text</label>
+                  <input
+                    type="color"
+                    value={project.ticker.textColor}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, textColor: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Tag Bg</label>
+                  <input
+                    type="color"
+                    value={project.ticker.labelBg}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, labelBg: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Tag Txt</label>
+                  <input
+                    type="color"
+                    value={project.ticker.labelTextColor}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        ticker: { ...p.ticker, labelTextColor: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTool === 'lband' && (
+            <>
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span>L-Band & Story Box</span>
+                  <input
+                    type="checkbox"
+                    checked={project.lBand.enabled}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        lBand: { ...p.lBand, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                </div>
+                {project.lBand.enabled && (
+                  <>
+                    <div className="ui-grid-2">
+                      <div className="ui-field">
+                        <label>Title</label>
+                        <input
+                          type="text"
+                          value={project.lBand.title}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              lBand: { ...p.lBand, title: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="ui-field">
+                        <label>Side</label>
+                        <select
+                          value={project.lBand.side}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              lBand: { ...p.lBand, side: e.target.value as 'left' | 'right' },
+                            }))
+                          }
+                        >
+                          <option value="left">Left L-Band</option>
+                          <option value="right">Right L-Band</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="ui-field">
+                      <label>L-Band Points (one per line)</label>
+                      <textarea
+                        rows={3}
+                        value={project.lBand.items.join('\n')}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            lBand: { ...p.lBand, items: e.target.value.split('\n') },
+                          }))
+                        }
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className="ui-field" style={{ marginBottom: 0 }}>
+                  <label>Story Box Paragraph</label>
+                  <textarea
+                    rows={3}
+                    value={project.headline.storyBody}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        headline: { ...p.headline, storyBody: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span>Anchor PiP & Chroma Key (Green Screen)</span>
+                  <input
+                    type="checkbox"
+                    checked={project.pipMedia.enabled}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        pipMedia: { ...p.pipMedia, enabled: e.target.checked },
+                      }))
+                    }
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                    <Video size={14} /> Upload Anchor Clip
+                    <input type="file" accept="video/*,image/*" hidden onChange={handlePipUpload} />
+                  </label>
+                  {!cameraActive ? (
+                    <button type="button" className="ui-btn primary" onClick={onStartCamera}>
+                      <Camera size={14} /> Live Camera
+                    </button>
+                  ) : (
+                    <button type="button" className="ui-btn" onClick={onStopCamera}>
+                      Stop Camera
+                    </button>
+                  )}
+                </div>
+
+                {project.pipMedia.enabled && (
+                  <>
+                    <div className="ui-pill-row" style={{ marginBottom: 8 }}>
+                      {(
+                        [
+                          'bottom-left',
+                          'bottom-right',
+                          'top-right',
+                          'split-left',
+                          'custom',
+                        ] as PipPosition[]
+                      ).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          className={`ui-pill ${project.pipMedia.position === pos ? 'active' : ''}`}
+                          onClick={() =>
+                            onChange((p) => ({
+                              ...p,
+                              pipMedia: { ...p.pipMedia, position: pos },
+                            }))
+                          }
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ui-field">
+                      <label>Anchor Size ({project.pipMedia.scale}%)</label>
+                      <input
+                        type="range"
+                        min={14}
+                        max={60}
+                        value={project.pipMedia.scale}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            pipMedia: { ...p.pipMedia, scale: parseInt(e.target.value, 10) },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, fontWeight: 700, display: 'flex', gap: 5 }}>
+                        <Wand2 size={14} color="#16a34a" /> Chroma Key Green Screen
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={project.pipMedia.chromaKey.enabled}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            pipMedia: {
+                              ...p.pipMedia,
+                              chromaKey: { ...p.pipMedia.chromaKey, enabled: e.target.checked },
+                            },
+                          }))
+                        }
+                      />
+                    </div>
+                    {project.pipMedia.chromaKey.enabled && (
+                      <div className="ui-grid-2">
+                        <div className="ui-field">
+                          <label>Key Color</label>
+                          <input
+                            type="color"
+                            value={project.pipMedia.chromaKey.color}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                pipMedia: {
+                                  ...p.pipMedia,
+                                  chromaKey: { ...p.pipMedia.chromaKey, color: e.target.value },
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="ui-field">
+                          <label>Similarity ({project.pipMedia.chromaKey.similarity})</label>
+                          <input
+                            type="range"
+                            min={10}
+                            max={90}
+                            value={project.pipMedia.chromaKey.similarity}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                pipMedia: {
+                                  ...p.pipMedia,
+                                  chromaKey: {
+                                    ...p.pipMedia.chromaKey,
+                                    similarity: parseInt(e.target.value, 10),
+                                  },
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+
+          {activeTool === 'frame' && (
+            <>
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Palette size={15} color="#7e2d40" /> 1-Tap Channel Color Themes
+                  </span>
+                </div>
+                <div className="ui-pill-row">
+                  {COLOR_THEMES.map((ct) => (
+                    <button
+                      key={ct.id}
+                      type="button"
+                      className="ui-pill"
+                      style={{
+                        background: ct.accent,
+                        color: '#ffffff',
+                        borderColor: ct.accent,
+                      }}
+                      onClick={() =>
+                        onChange((p) => ({
+                          ...p,
+                          topBar: { ...p.topBar, bgColor: ct.accent },
+                          headline: {
+                            ...p.headline,
+                            badgeBg: ct.accent,
+                            bannerBg: ct.bannerBg,
+                            textColor: ct.bannerBg === '#facc15' || ct.bannerBg === '#f8fafc' ? '#090d16' : '#ffffff',
+                            storyBgTop: ct.storyTop,
+                            storyBgBottom: ct.storyBottom,
+                            captionBg: ct.accent,
+                          },
+                          ticker: {
+                            ...p.ticker,
+                            bgColor: ct.tickerBg,
+                            textColor: ct.tickerText,
+                            labelBg: ct.accent,
+                          },
+                        }))
+                      }
+                    >
+                      {ct.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={15} color="#7e2d40" /> Broadcast Animations & Alerts
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Breaking Shimmer Sweep</span>
+                  <input
+                    type="checkbox"
+                    checked={project.effects.breakingSweep}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        effects: { ...p.effects, breakingSweep: e.target.checked },
+                      }))
+                    }
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Urgent Red Pulse Edge</span>
+                  <input
+                    type="checkbox"
+                    checked={project.effects.urgentGlow}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        effects: { ...p.effects, urgentGlow: e.target.checked },
+                      }))
+                    }
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>Breaking Badge Pulse</span>
+                  <input
+                    type="checkbox"
+                    checked={project.effects.pulseBadge}
+                    onChange={(e) =>
+                      onChange((p) => ({
+                        ...p,
+                        effects: { ...p.effects, pulseBadge: e.target.checked },
+                      }))
+                    }
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>2s Breaking Flash Intro</span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {project.effects.breakingIntro && (
+                      <button type="button" className="ui-pill active" onClick={onSyncStart}>
+                        Replay Intro
+                      </button>
+                    )}
+                    <input
+                      type="checkbox"
+                      checked={project.effects.breakingIntro}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        onChange((p) => ({
+                          ...p,
+                          effects: { ...p.effects, breakingIntro: checked },
+                        }));
+                        if (checked) onSyncStart();
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span>Layout Variant, Fit & Frame Border</span>
+                </div>
+              <div className="ui-field">
+                <label>Theme Layout Mode</label>
+                <select
+                  value={project.layoutVariant}
+                  onChange={(e) =>
+                    onChange((p) => ({
+                      ...p,
+                      layoutVariant: e.target.value as LayoutVariant,
+                    }))
+                  }
+                >
+                  {THEME_VARIANTS.filter((v) => v.themeId === 'theme-41').map((v) => (
+                    <option key={v.id} value={v.layoutVariant}>
+                      {v.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="ui-field">
+                <label>Main Video Framing</label>
+                <div className="ui-pill-row">
+                  {(['cover', 'blur-bg', 'contain'] as MediaFitMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`ui-pill ${project.mainMedia.fitMode === m ? 'active' : ''}`}
+                      onClick={() =>
+                        onChange((p) => ({ ...p, mainMedia: { ...p.mainMedia, fitMode: m } }))
+                      }
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ui-field">
+                <label>Border Style</label>
+                <div className="ui-pill-row">
+                  {(['none', 'gold-festive', 'news-red', 'studio-border'] as const).map((fs) => (
+                    <button
+                      key={fs}
+                      type="button"
+                      className={`ui-pill ${project.frameStyle === fs ? 'active' : ''}`}
+                      onClick={() => onChange((p) => ({ ...p, frameStyle: fs }))}
+                    >
+                      {fs}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                  <ImageIcon size={14} /> Upload Custom PNG Frame
+                  <input
+                    type="file"
+                    accept="image/png,image/*"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      onChange((p) => ({ ...p, frameOverlayUrl: URL.createObjectURL(f) }));
+                    }}
+                  />
+                </label>
+                {project.frameOverlayUrl && (
+                  <button
+                    type="button"
+                    className="ui-btn"
+                    onClick={() => onChange((p) => ({ ...p, frameOverlayUrl: null }))}
+                  >
+                    Clear PNG Frame
+                  </button>
+                )}
+              </div>
+            </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* Bottom 7-Icon Dock (hidden while mobile keyboard is open to maximize typing space) */}
+      {!keyboardOpen && (
+        <nav className="editor-dock">
+          {dockTools.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`dock-btn ${activeTool === t.id ? 'active' : ''}`}
+              onClick={() => setActiveTool(t.id)}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {/* Timeline Sheet Modal */}
+      {showTimelineModal && (
+        <div className="modal-backdrop" onClick={() => setShowTimelineModal(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-card-title">
+              <span>Broadcast Tracks & Project Info</span>
+              <button type="button" className="icon-btn" onClick={() => setShowTimelineModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="ui-card">
+              <div className="ui-field" style={{ marginBottom: 0 }}>
+                <label>Project / Bulletin Name</label>
+                <input
+                  type="text"
+                  value={project.name}
+                  onChange={(e) => onChange((p) => ({ ...p, name: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="ui-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700 }}>Track 1 — Main Video / Photo</div>
+                <div style={{ fontSize: 11.5, color: '#6e6367' }}>{project.mainMedia.name}</div>
+              </div>
+              {(project.mainMedia.type === 'image' || project.mainMedia.type === 'slideshow') && (
+            <div className="ui-field">
+              <label>Photo Motion (Ken Burns)</label>
+              <div className="ui-pill-row">
+                {(
+                  [
+                    { id: 'none', label: 'Static' },
+                    { id: 'zoom-in', label: 'Zoom In' },
+                    { id: 'zoom-out', label: 'Zoom Out' },
+                    { id: 'pan', label: 'Slow Pan' },
+                  ] as const
+                ).map((kb) => (
+                  <button
+                    key={kb.id}
+                    type="button"
+                    className={`ui-pill ${project.mainMedia.kenBurns === kb.id ? 'active' : ''}`}
+                    onClick={() =>
+                      onChange((p) => ({
+                        ...p,
+                        mainMedia: { ...p.mainMedia, kenBurns: kb.id },
+                      }))
+                    }
+                  >
+                    {kb.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {project.mainMedia.type === 'video' && (
+                <button
+                  type="button"
+                  className={`ui-pill ${!project.mainMedia.muted ? 'active' : ''}`}
+                  onClick={() =>
+                    onChange((p) => ({
+                      ...p,
+                      mainMedia: { ...p.mainMedia, muted: !p.mainMedia.muted },
+                    }))
+                  }
+                >
+                  {project.mainMedia.muted ? 'Muted' : 'Audio ON'}
+                </button>
+              )}
+            </div>
+            <div className="ui-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700 }}>Track 2 — Anchor PiP</div>
+                <div style={{ fontSize: 11.5, color: '#6e6367' }}>
+                  {project.pipMedia.enabled ? project.pipMedia.name : 'Disabled'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={project.pipMedia.enabled}
+                onChange={(e) =>
+                  onChange((p) => ({
+                    ...p,
+                    pipMedia: { ...p.pipMedia, enabled: e.target.checked },
+                  }))
+                }
+              />
+            </div>
+            <div className="ui-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700 }}>Track 3 — BGM & Voice-Over</div>
+                <div style={{ fontSize: 11.5, color: '#6e6367' }}>
+                  BGM: {project.audio.bgmName} • VO: {project.audio.voiceOverUrl ? 'Recorded' : 'None'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`ui-pill ${project.audio.bgmType !== 'none' ? 'active' : ''}`}
+                onClick={() =>
+                  onChange((p) => ({
+                    ...p,
+                    audio: {
+                      ...p.audio,
+                      bgmType: p.audio.bgmType === 'none' ? 'builtin-breaking' : 'none',
+                    },
+                  }))
+                }
+              >
+                {project.audio.bgmType === 'none' ? 'BGM Off' : 'BGM On'}
+              </button>
+            </div>
+            <button type="button" className="ui-btn primary" style={{ width: '100%' }} onClick={onSyncStart}>
+              Sync & Restart All Tracks from 00:00
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Export Sheet Modal */}
+      {showExportModal && (
+        <div className="modal-backdrop" onClick={() => setShowExportModal(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-card-title">
+              <span>Export Video ({RESOLUTION_MAP[project.resolution].label})</span>
+              <button type="button" className="icon-btn" onClick={() => setShowExportModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            {!isExporting ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="ui-btn primary" onClick={() => onStartExport()}>
+                    <Video size={14} /> Start Live Export
+                  </button>
+                  <button type="button" className="ui-btn" onClick={() => onStartExport(10)}>
+                    10s
+                  </button>
+                  <button type="button" className="ui-btn" onClick={() => onStartExport(15)}>
+                    15s
+                  </button>
+                  <button type="button" className="ui-btn" onClick={() => onStartExport(30)}>
+                    30s
+                  </button>
+                  <button type="button" className="ui-btn" onClick={() => onStartExport(60)}>
+                    60s
+                  </button>
+                </div>
+                <button type="button" className="ui-btn" onClick={onTakeSnapshot}>
+                  <Camera size={14} /> Save Thumbnail PNG
+                </button>
+              </div>
+            ) : (
+              <div className="ui-card" style={{ borderColor: '#dc2626' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#dc2626' }}>
+                      Recording Bulletin... {exportSeconds}s
+                      {exportTargetSeconds ? ` / ${exportTargetSeconds}s` : ''}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#6e6367' }}>
+                      Capturing 30fps canvas + mixed audio
+                    </div>
+                  </div>
+                  <button type="button" className="ui-btn primary" onClick={onStopExport}>
+                    <Square size={14} /> Stop
+                  </button>
+                </div>
+                {exportTargetSeconds && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      height: 6,
+                      borderRadius: 999,
+                      background: '#f3e8ec',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${Math.min(100, (exportSeconds / exportTargetSeconds) * 100)}%`,
+                        background: '#7e2d40',
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {exportedUrl && (
+              <div style={{ marginTop: 12 }}>
+                <video
+                  controls
+                  src={exportedUrl}
+                  style={{ width: '100%', maxHeight: 210, borderRadius: 10, background: '#000' }}
+                />
+                <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  <a
+                    href={exportedUrl}
+                    download={`news-banao-${Date.now()}.${exportedExt}`}
+                    className="ui-btn primary"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Download size={14} /> Download (.{exportedExt})
+                  </a>
+                  <button type="button" className="ui-btn" onClick={onShareExport}>
+                    <Share2 size={14} /> Share
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

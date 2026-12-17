@@ -1,0 +1,234 @@
+import React from 'react';
+import { Copy, FolderOpen, Frame, Heart, Menu, Plus, Trash2 } from 'lucide-react';
+import { THEME_VARIANTS } from '../templates/presets';
+import { CustomFrameItem, NewsProjectState, ThemeVariantItem } from '../types';
+import { LayoutMiniPreview } from './ThemeDetailScreen';
+
+export const ProjectsScreen: React.FC<{
+  projects: NewsProjectState[];
+  onOpenProject: (p: NewsProjectState) => void;
+  onDuplicateProject: (p: NewsProjectState) => void;
+  onDeleteProject: (id: string) => void;
+  onCreateNew: () => void;
+  onOpenDrawer: () => void;
+}> = ({ projects, onOpenProject, onDuplicateProject, onDeleteProject, onCreateNew, onOpenDrawer }) => (
+  <>
+    <header className="nb-header">
+      <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+        <Menu size={22} />
+      </button>
+      <div className="nb-header-title">Projects</div>
+      <button type="button" className="icon-btn" onClick={onCreateNew}>
+        <Plus size={20} />
+      </button>
+    </header>
+
+    <div className="scroll-body">
+      {projects.length === 0 ? (
+        <div className="ui-card" style={{ textAlign: 'center', padding: 28 }}>
+          <FolderOpen size={32} color="#7e2d40" style={{ marginBottom: 8 }} />
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>No Saved Projects Yet</div>
+          <p style={{ fontSize: 12.5, color: '#6e6367', margin: '0 0 14px' }}>
+            Create a news video or save a draft from the studio editor to access it here anytime.
+          </p>
+          <button type="button" className="maroon-pill-btn" onClick={onCreateNew}>
+            <Plus size={14} /> Create New Bulletin
+          </button>
+        </div>
+      ) : (
+        projects.map((p) => (
+          <div
+            key={p.id}
+            className="ui-card"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+          >
+            <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onOpenProject(p)}>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>
+                {p.channel.name} • {p.name}
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: '#6e6367',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {p.resolution} • {p.headline.title}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="ui-btn"
+                title="Duplicate project"
+                onClick={() => onDuplicateProject(p)}
+              >
+                <Copy size={14} />
+              </button>
+              <button type="button" className="ui-btn" onClick={() => onDeleteProject(p.id)}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  </>
+);
+
+export const FavouritesScreen: React.FC<{
+  favourites: string[];
+  onToggleFavourite: (id: string) => void;
+  onSelectVariant: (v: ThemeVariantItem) => void;
+  onOpenDrawer: () => void;
+}> = ({ favourites, onToggleFavourite, onSelectVariant, onOpenDrawer }) => {
+  const favItems = THEME_VARIANTS.filter((v) => favourites.includes(v.id));
+  return (
+    <>
+      <header className="nb-header">
+        <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+          <Menu size={22} />
+        </button>
+        <div className="nb-header-title">Favourites</div>
+        <div style={{ width: 36 }} />
+      </header>
+
+      <div className="scroll-body">
+        {favItems.length === 0 ? (
+          <div className="ui-card" style={{ textAlign: 'center', padding: 28 }}>
+            <Heart size={32} color="#7e2d40" style={{ marginBottom: 8 }} />
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>No Favourites Yet</div>
+            <p style={{ fontSize: 12.5, color: '#6e6367', margin: 0 }}>
+              Tap the heart icon on any template in Home or Themes to pin your favourite news layouts.
+            </p>
+          </div>
+        ) : (
+          <div className="theme-detail-grid">
+            {favItems.map((item) => (
+              <div key={item.id} className="layout-tile" onClick={() => onSelectVariant(item)}>
+                <button
+                  type="button"
+                  className="fav-heart-btn"
+                  style={{ top: 9, right: 9, width: 24, height: 24 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavourite(item.id);
+                  }}
+                >
+                  <Heart size={13} fill="#ef4444" color="#ef4444" />
+                </button>
+                <LayoutMiniPreview item={item} />
+                <div style={{ padding: '6px 4px 2px', fontSize: 12, fontWeight: 700 }}>
+                  {item.title}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+};
+
+export const MyFramesScreen: React.FC<{
+  frames: CustomFrameItem[];
+  onUploadFrame: (file: File) => void;
+  onUseFrame: (frame: CustomFrameItem) => void;
+  onDeleteFrame: (id: string) => void;
+  onOpenDrawer: () => void;
+}> = ({ frames, onUploadFrame, onUseFrame, onDeleteFrame, onOpenDrawer }) => (
+  <>
+    <header className="nb-header">
+      <button type="button" className="icon-btn" onClick={onOpenDrawer}>
+        <Menu size={22} />
+      </button>
+      <div className="nb-header-title">My Frames</div>
+      <label className="icon-btn" style={{ cursor: 'pointer' }}>
+        <Plus size={20} />
+        <input
+          type="file"
+          accept="image/png,image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUploadFrame(f);
+          }}
+        />
+      </label>
+    </header>
+
+    <div className="scroll-body">
+      <div className="ui-card">
+        <div className="ui-card-title">
+          <span>Custom PNG Overlay Frames</span>
+          <label className="maroon-pill-btn" style={{ cursor: 'pointer' }}>
+            <Plus size={13} /> Add PNG Frame
+            <input
+              type="file"
+              accept="image/png,image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onUploadFrame(f);
+              }}
+            />
+          </label>
+        </div>
+        <p style={{ fontSize: 12, color: '#6e6367', margin: 0 }}>
+          Upload transparent PNG news borders, channel L-bands, or festival frames and apply them to any video.
+        </p>
+      </div>
+
+      {frames.length === 0 ? (
+        <div className="ui-card" style={{ textAlign: 'center', padding: 26 }}>
+          <Frame size={30} color="#7e2d40" style={{ marginBottom: 8 }} />
+          <div style={{ fontWeight: 700, fontSize: 13.5 }}>No Custom Frames Uploaded</div>
+        </div>
+      ) : (
+        <div className="theme-detail-grid">
+          {frames.map((fr) => (
+            <div key={fr.id} className="layout-tile">
+              <img
+                src={fr.url}
+                alt={fr.name}
+                style={{
+                  width: '100%',
+                  aspectRatio: '16/9',
+                  objectFit: 'contain',
+                  background: '#1c1d22',
+                  borderRadius: 6,
+                }}
+                onClick={() => onUseFrame(fr)}
+              />
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '6px 4px 2px',
+                }}
+              >
+                <span
+                  style={{ fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                  onClick={() => onUseFrame(fr)}
+                >
+                  {fr.name}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 26, height: 26 }}
+                  onClick={() => onDeleteFrame(fr.id)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  </>
+);

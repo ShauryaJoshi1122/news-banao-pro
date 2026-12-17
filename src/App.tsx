@@ -1,0 +1,989 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Folder, Heart, Home, LayoutGrid, Plus, X } from 'lucide-react';
+import { EditorScreen } from './components/EditorScreen';
+import { HomeScreen } from './components/HomeScreen';
+import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/LibraryScreens';
+import { ThemeDetailScreen } from './components/ThemeDetailScreen';
+import { BroadcastAudioMixer } from './engine/audioMixer';
+import { RenderMediaSources, renderNewsFrame } from './engine/canvasRenderer';
+import {
+  CATEGORY_SAMPLE_HEADLINES,
+  createProjectFromVariant,
+  RESOLUTION_MAP,
+} from './templates/presets';
+import { AppScreen, CustomFrameItem, EditableTarget, NewsProjectState, ThemeVariantItem } from './types';
+
+const PROJECTS_KEY = 'news-banno-projects-v2';
+const FAVS_KEY = 'news-banno-favs-v2';
+const BRAND_DEFAULTS_KEY = 'news-banno-brand-v1';
+
+export default function App() {
+  const [screen, setScreen] = useState<AppScreen>('home');
+  const [themeView, setThemeView] = useState<{ id: string; title: string }>({
+    id: 'theme-41',
+    title: 'Theme-41',
+  });
+
+  const [project, setProject] = useState<NewsProjectState>(() => createProjectFromVariant());
+  const [savedProjects, setSavedProjects] = useState<NewsProjectState[]>(() => {
+    try {
+      const raw = localStorage.getItem(PROJECTS_KEY);
+      return raw ? (JSON.parse(raw) as NewsProjectState[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favourites, setFavourites] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(FAVS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : ['t41-1', 't53-1'];
+    } catch {
+      return ['t41-1', 't53-1'];
+    }
+  });
+  const [customFrames, setCustomFrames] = useState<CustomFrameItem[]>([]);
+
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [selectedTarget, setSelectedTarget] = useState<EditableTarget | null>(null);
+  const [showSafeGuides, setShowSafeGuides] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [historyPast, setHistoryPast] = useState<NewsProjectState[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<NewsProjectState[]>([]);
+
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportSeconds, setExportSeconds] = useState(0);
+  const [exportTargetSeconds, setExportTargetSeconds] = useState<number | null>(null);
+  const [exportedUrl, setExportedUrl] = useState<string | null>(null);
+  const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
+  const [exportedExt, setExportedExt] = useState('webm');
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mainVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const mainImageRef = useRef<HTMLImageElement | null>(null);
+  const slideshowImagesRef = useRef<HTMLImageElement[]>([]);
+  const pipImageRef = useRef<HTMLImageElement | null>(null);
+  const logoImageRef = useRef<HTMLImageElement | null>(null);
+  const frameImageRef = useRef<HTMLImageElement | null>(null);
+  const stickerImageRef = useRef<HTMLImageElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const renderOriginRef = useRef<number>(performance.now());
+
+  const mixerRef = useRef<BroadcastAudioMixer | null>(null);
+  const exporterRef = useRef<MediaRecorder | null>(null);
+  const exportChunksRef = useRef<Blob[]>([]);
+  const exportTimerRef = useRef<number | null>(null);
+  const autoStopTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2600);
+  }, []);
+
+  const applyBrandDefaults = useCallback((base: NewsProjectState): NewsProjectState => {
+    try {
+      const raw = localStorage.getItem(BRAND_DEFAULTS_KEY);
+      if (!raw) return base;
+      const saved = JSON.parse(raw) as Partial<NewsProjectState['channel']>;
+      return { ...base, channel: { ...base.channel, ...saved, logoUrl: base.channel.logoUrl } };
+    } catch {
+      return base;
+    }
+  }, []);
+
+  const handleSaveBrandDefaults = useCallback(() => {
+    try {
+      const { logoUrl: _omit, ...rest } = project.channel;
+      localStorage.setItem(BRAND_DEFAULTS_KEY, JSON.stringify(rest));
+      showToast('Channel branding saved as default');
+    } catch {
+      showToast('Could not save channel defaults');
+    }
+  }, [project.channel, showToast]);
+
+  const handleExportProjectsBackup = () => {
+    const data = JSON.stringify({ projects: savedProjects, favourites }, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `news-banno-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    showToast('Backup JSON downloaded');
+  };
+
+  const handleImportProjectsBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as {
+          projects?: NewsProjectState[];
+          favourites?: string[];
+        };
+        if (Array.isArray(parsed.projects)) {
+          setSavedProjects(parsed.projects);
+          localStorage.setItem(PROJECTS_KEY, JSON.stringify(parsed.projects));
+        }
+        if (Array.isArray(parsed.favourites)) {
+          setFavourites(parsed.favourites);
+          localStorage.setItem(FAVS_KEY, JSON.stringify(parsed.favourites));
+        }
+        showToast('Backup restored!');
+      } catch {
+        showToast('Invalid backup file');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const updateProject = useCallback(
+    (updater: (prev: NewsProjectState) => NewsProjectState) => {
+      setProject((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        setHistoryPast((past) => [...past.slice(-24), prev]);
+        setHistoryFuture([]);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((past) => {
+      if (past.length === 0) return past;
+      const previous = past[past.length - 1];
+      setProject((curr) => {
+        setHistoryFuture((fut) => [curr, ...fut.slice(0, 24)]);
+        return previous;
+      });
+      return past.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((fut) => {
+      if (fut.length === 0) return fut;
+      const nextProj = fut[0];
+      setProject((curr) => {
+        setHistoryPast((past) => [...past.slice(-24), curr]);
+        return nextProj;
+      });
+      return fut.slice(1);
+    });
+  }, []);
+
+  // Load image assets
+  useEffect(() => {
+    if (project.mainMedia.type === 'image' && project.mainMedia.url) {
+      const img = new Image();
+      img.src = project.mainMedia.url;
+      img.onload = () => {
+        mainImageRef.current = img;
+      };
+    } else {
+      mainImageRef.current = null;
+    }
+  }, [project.mainMedia.type, project.mainMedia.url]);
+
+  useEffect(() => {
+    if (project.mainMedia.type === 'slideshow' && project.mainMedia.slideshowUrls?.length) {
+      const loaded: HTMLImageElement[] = [];
+      project.mainMedia.slideshowUrls.forEach((u, idx) => {
+        const img = new Image();
+        img.src = u;
+        img.onload = () => {
+          loaded[idx] = img;
+          slideshowImagesRef.current = loaded.filter(Boolean);
+        };
+      });
+    } else {
+      slideshowImagesRef.current = [];
+    }
+  }, [project.mainMedia.type, project.mainMedia.slideshowUrls]);
+
+  useEffect(() => {
+    if (project.pipMedia.type === 'image' && project.pipMedia.url) {
+      const img = new Image();
+      img.src = project.pipMedia.url;
+      img.onload = () => {
+        pipImageRef.current = img;
+      };
+    } else {
+      pipImageRef.current = null;
+    }
+  }, [project.pipMedia.type, project.pipMedia.url]);
+
+  useEffect(() => {
+    if (project.channel.logoUrl) {
+      const img = new Image();
+      img.src = project.channel.logoUrl;
+      img.onload = () => {
+        logoImageRef.current = img;
+      };
+    } else {
+      logoImageRef.current = null;
+    }
+  }, [project.channel.logoUrl]);
+
+  useEffect(() => {
+    if (project.frameOverlayUrl) {
+      const img = new Image();
+      img.src = project.frameOverlayUrl;
+      img.onload = () => {
+        frameImageRef.current = img;
+      };
+    } else {
+      frameImageRef.current = null;
+    }
+  }, [project.frameOverlayUrl]);
+
+  useEffect(() => {
+    if (project.watermark.imageUrl) {
+      const img = new Image();
+      img.src = project.watermark.imageUrl;
+      img.onload = () => {
+        stickerImageRef.current = img;
+      };
+    } else {
+      stickerImageRef.current = null;
+    }
+  }, [project.watermark.imageUrl]);
+
+  // Sync main video playback rate & progress
+  useEffect(() => {
+    const v = mainVideoRef.current;
+    if (!v) return;
+    v.playbackRate = project.mainMedia.playbackRate ?? 1;
+  }, [project.mainMedia.playbackRate, project.mainMedia.url]);
+
+  useEffect(() => {
+    const v = mainVideoRef.current;
+    if (!v || project.mainMedia.type !== 'video') {
+      setVideoTime(0);
+      setVideoDuration(0);
+      return;
+    }
+    const onUpdate = () => {
+      setVideoTime(v.currentTime || 0);
+      setVideoDuration(Number.isFinite(v.duration) ? v.duration : 0);
+    };
+    v.addEventListener('timeupdate', onUpdate);
+    v.addEventListener('loadedmetadata', onUpdate);
+    return () => {
+      v.removeEventListener('timeupdate', onUpdate);
+      v.removeEventListener('loadedmetadata', onUpdate);
+    };
+  }, [project.mainMedia.type, project.mainMedia.url]);
+
+  // Playback timer
+  useEffect(() => {
+    if (screen !== 'editor' || !isPlaying) return;
+    const id = window.setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [screen, isPlaying]);
+
+  // Audio volume sync
+  useEffect(() => {
+    const mixer = mixerRef.current;
+    if (!mixer) return;
+    mixer.setVolumes({
+      main: project.mainMedia.muted ? 0 : project.mainMedia.volume,
+      pip: project.pipMedia.muted ? 0 : project.pipMedia.volume,
+      bgm: project.audio.bgmType === 'none' ? 0 : project.audio.bgmVolume,
+      vo: project.audio.voiceOverUrl ? project.audio.voiceOverVolume : 0,
+    });
+  }, [
+    project.mainMedia.muted,
+    project.mainMedia.volume,
+    project.pipMedia.muted,
+    project.pipMedia.volume,
+    project.audio.bgmType,
+    project.audio.bgmVolume,
+    project.audio.voiceOverUrl,
+    project.audio.voiceOverVolume,
+  ]);
+
+  useEffect(() => {
+    const mixer = mixerRef.current;
+    if (!mixer) return;
+    if (
+      screen === 'editor' &&
+      isPlaying &&
+      (project.audio.bgmType === 'builtin-breaking' || project.audio.bgmType === 'builtin-studio')
+    ) {
+      mixer.startBuiltinBgm(project.audio.bgmType);
+    } else {
+      mixer.stopBuiltinBgm();
+    }
+    return () => mixer.stopBuiltinBgm();
+  }, [screen, isPlaying, project.audio.bgmType]);
+
+  // Sync HTML media play/pause
+  useEffect(() => {
+    const mainV = mainVideoRef.current;
+    const pipV = pipVideoRef.current;
+    const bgmA = bgmAudioRef.current;
+    const voA = voAudioRef.current;
+
+    if (screen === 'editor' && isPlaying) {
+      if (project.mainMedia.type === 'video' && mainV?.src) void mainV.play().catch(() => {});
+      if (project.pipMedia.enabled && project.pipMedia.type === 'video' && pipV?.src) {
+        void pipV.play().catch(() => {});
+      }
+      if (project.audio.bgmType === 'custom' && bgmA?.src) void bgmA.play().catch(() => {});
+      if (project.audio.voiceOverUrl && voA?.src) void voA.play().catch(() => {});
+    } else {
+      mainV?.pause();
+      if (project.pipMedia.type === 'video') pipV?.pause();
+      bgmA?.pause();
+      voA?.pause();
+    }
+  }, [
+    screen,
+    isPlaying,
+    project.mainMedia.type,
+    project.mainMedia.url,
+    project.pipMedia.enabled,
+    project.pipMedia.type,
+    project.pipMedia.url,
+    project.audio.bgmType,
+    project.audio.bgmUrl,
+    project.audio.voiceOverUrl,
+  ]);
+
+  // Canvas render loop while in editor
+  useEffect(() => {
+    if (screen !== 'editor') return;
+    let rafId = 0;
+    renderOriginRef.current = performance.now();
+
+    const drawLoop = (now: number) => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
+        if (canvas.width !== dims.width || canvas.height !== dims.height) {
+          canvas.width = dims.width;
+          canvas.height = dims.height;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const sources: RenderMediaSources = {
+            mainImage: mainImageRef.current,
+            slideshowImages: slideshowImagesRef.current,
+            mainVideo: mainVideoRef.current,
+            pipImage: pipImageRef.current,
+            pipVideo: pipVideoRef.current,
+            logoImage: logoImageRef.current,
+            frameImage: frameImageRef.current,
+            stickerImage: stickerImageRef.current,
+          };
+          renderNewsFrame(
+            ctx,
+            project,
+            sources,
+            isPlaying ? now - renderOriginRef.current : 0,
+            isExporting ? null : selectedTarget,
+            isExporting ? false : showSafeGuides
+          );
+        }
+      }
+      rafId = requestAnimationFrame(drawLoop);
+    };
+
+    rafId = requestAnimationFrame(drawLoop);
+    return () => cancelAnimationFrame(rafId);
+  }, [screen, project, isPlaying, isExporting, selectedTarget, showSafeGuides]);
+
+  const ensureAudioConnected = useCallback(() => {
+    if (!mixerRef.current) {
+      mixerRef.current = new BroadcastAudioMixer();
+    }
+    const mixer = mixerRef.current;
+    mixer.ensureContext();
+    if (mainVideoRef.current) mixer.attachMediaElement(mainVideoRef.current, 'main');
+    if (pipVideoRef.current && project.pipMedia.type !== 'camera') {
+      mixer.attachMediaElement(pipVideoRef.current, 'pip');
+    }
+    if (bgmAudioRef.current) mixer.attachMediaElement(bgmAudioRef.current, 'bgm');
+    if (voAudioRef.current) mixer.attachMediaElement(voAudioRef.current, 'vo');
+    mixer.setVolumes({
+      main: project.mainMedia.muted ? 0 : project.mainMedia.volume,
+      pip: project.pipMedia.muted ? 0 : project.pipMedia.volume,
+      bgm: project.audio.bgmType === 'none' ? 0 : project.audio.bgmVolume,
+      vo: project.audio.voiceOverUrl ? project.audio.voiceOverVolume : 0,
+    });
+    return mixer;
+  }, [project]);
+
+  const syncStart = () => {
+    ensureAudioConnected();
+    renderOriginRef.current = performance.now();
+    if (mainVideoRef.current) mainVideoRef.current.currentTime = 0;
+    if (pipVideoRef.current && project.pipMedia.type === 'video') pipVideoRef.current.currentTime = 0;
+    if (bgmAudioRef.current) bgmAudioRef.current.currentTime = 0;
+    if (voAudioRef.current) voAudioRef.current.currentTime = 0;
+    setElapsedSeconds(0);
+    setIsPlaying(true);
+    if (project.audio.bgmType === 'builtin-breaking' || project.audio.bgmType === 'builtin-studio') {
+      mixerRef.current?.startBuiltinBgm(project.audio.bgmType);
+    }
+  };
+
+  const handleTogglePlay = () => {
+    ensureAudioConnected();
+    setIsPlaying((p) => !p);
+  };
+
+  const handleToggleFavourite = (id: string) => {
+    setFavourites((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      localStorage.setItem(FAVS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleSelectVariant = (variant: ThemeVariantItem) => {
+    const next = applyBrandDefaults(createProjectFromVariant(variant));
+    const catSample = CATEGORY_SAMPLE_HEADLINES[themeView.title];
+    if (catSample && screen === 'theme-detail') {
+      next.category = themeView.title;
+      next.topBar.text = catSample.top;
+      next.headline.subtitle = catSample.top;
+      next.headline.title = catSample.bottom;
+      next.ticker.text = `${catSample.top} • ${catSample.bottom}`;
+      next.audio.ttsScript = catSample.bottom;
+    }
+    setProject(next);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setSelectedTarget(null);
+    setElapsedSeconds(0);
+    setIsPlaying(true);
+    setScreen('editor');
+  };
+
+  const handleSaveProject = useCallback(() => {
+    const updated = { ...project, updatedAt: Date.now() };
+    const next = [updated, ...savedProjects.filter((p) => p.id !== updated.id)];
+    setSavedProjects(next);
+    try {
+      localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
+      showToast('Project saved');
+    } catch {
+      showToast('Storage full');
+    }
+  }, [project, savedProjects, showToast]);
+
+  // Desktop / Windows keyboard shortcuts inside Editor
+  useEffect(() => {
+    if (screen !== 'editor') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveProject();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !isTyping) {
+        if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+        if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+      }
+      if (e.code === 'Space' && !isTyping) {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen, handleSaveProject, handleUndo, handleRedo]);
+
+  const handleDuplicateProject = (src: NewsProjectState) => {
+    const copy: NewsProjectState = {
+      ...src,
+      id: `proj-${Date.now()}`,
+      name: `${src.name} (Copy)`,
+      updatedAt: Date.now(),
+    };
+    const next = [copy, ...savedProjects];
+    setSavedProjects(next);
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
+    showToast('Project duplicated');
+  };
+
+  const handleDeleteProject = (id: string) => {
+    const next = savedProjects.filter((p) => p.id !== id);
+    setSavedProjects(next);
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(next));
+    showToast('Project removed');
+  };
+
+  const handleStartCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      if (pipVideoRef.current) {
+        pipVideoRef.current.srcObject = stream;
+        void pipVideoRef.current.play();
+      }
+      setCameraActive(true);
+      setProject((p) => ({
+        ...p,
+        pipMedia: {
+          ...p.pipMedia,
+          enabled: true,
+          type: 'camera',
+          url: null,
+          name: 'Live Anchor Camera',
+        },
+      }));
+      showToast('Camera connected');
+    } catch {
+      showToast('Camera permission denied');
+    }
+  };
+
+  const handleStopCamera = () => {
+    cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
+    cameraStreamRef.current = null;
+    if (pipVideoRef.current) pipVideoRef.current.srcObject = null;
+    setCameraActive(false);
+  };
+
+  const stopExport = useCallback(() => {
+    if (exportTimerRef.current) {
+      clearInterval(exportTimerRef.current);
+      exportTimerRef.current = null;
+    }
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+    if (exporterRef.current && exporterRef.current.state !== 'inactive') {
+      exporterRef.current.stop();
+    }
+    setIsExporting(false);
+  }, []);
+
+  const startExport = (autoStopSec?: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const mixer = ensureAudioConnected();
+    syncStart();
+
+    const videoStream = canvas.captureStream(30);
+    const mixedAudio = mixer.getMixedStream();
+    const combined = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...(mixedAudio ? mixedAudio.getAudioTracks() : []),
+    ]);
+
+    const mimeCandidates = [
+      { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+      { mime: 'video/webm', ext: 'webm' },
+    ];
+    const chosen = mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || {
+      mime: '',
+      ext: 'webm',
+    };
+
+    try {
+      const recorder = chosen.mime
+        ? new MediaRecorder(combined, { mimeType: chosen.mime, videoBitsPerSecond: 4_500_000 })
+        : new MediaRecorder(combined);
+
+      exportChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) exportChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(exportChunksRef.current, { type: chosen.mime || 'video/webm' });
+        setExportedBlob(blob);
+        setExportedUrl(URL.createObjectURL(blob));
+        setExportedExt(chosen.ext);
+        showToast('Export ready!');
+      };
+
+      exporterRef.current = recorder;
+      recorder.start(250);
+      setIsExporting(true);
+      setExportSeconds(0);
+      setExportTargetSeconds(autoStopSec ?? null);
+      exportTimerRef.current = window.setInterval(() => setExportSeconds((s) => s + 1), 1000);
+      if (autoStopSec) {
+        autoStopTimerRef.current = window.setTimeout(() => stopExport(), autoStopSec * 1000);
+      }
+    } catch {
+      showToast('Video recording unsupported in this browser');
+    }
+  };
+
+  const handleTakeSnapshot = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const sources: RenderMediaSources = {
+        mainImage: mainImageRef.current,
+        slideshowImages: slideshowImagesRef.current,
+        mainVideo: mainVideoRef.current,
+        pipImage: pipImageRef.current,
+        pipVideo: pipVideoRef.current,
+        logoImage: logoImageRef.current,
+        frameImage: frameImageRef.current,
+        stickerImage: stickerImageRef.current,
+      };
+      renderNewsFrame(ctx, project, sources, 3000, null);
+    }
+    const link = document.createElement('a');
+    link.download = `news-banno-${Date.now()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    showToast('Thumbnail saved');
+  };
+
+  const handleShareExport = async () => {
+    if (!exportedBlob) return;
+    const file = new File([exportedBlob], `news-banno.${exportedExt}`, { type: exportedBlob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          title: project.headline.title,
+          files: [file],
+        });
+      } catch {
+        // cancelled
+      }
+    } else {
+      showToast('Use Download to save video');
+    }
+  };
+
+  const showHomeTabs = screen === 'home' || screen === 'projects' || screen === 'favourites' || screen === 'frames';
+
+  return (
+    <div className={`app-shell ${screen === 'editor' ? 'editor-wide' : ''}`}>
+      {/* Hidden DOM media elements for canvas + WebAudio */}
+      <video
+        ref={mainVideoRef}
+        src={project.mainMedia.type === 'video' ? project.mainMedia.url ?? undefined : undefined}
+        loop
+        playsInline
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+      <video
+        ref={pipVideoRef}
+        src={project.pipMedia.type === 'video' ? project.pipMedia.url ?? undefined : undefined}
+        loop
+        playsInline
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+      <audio
+        ref={bgmAudioRef}
+        src={project.audio.bgmType === 'custom' ? project.audio.bgmUrl ?? undefined : undefined}
+        loop
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+      <audio
+        ref={voAudioRef}
+        src={project.audio.voiceOverUrl ?? undefined}
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+
+      {screen === 'home' && (
+        <HomeScreen
+          favourites={favourites}
+          onToggleFavourite={handleToggleFavourite}
+          onOpenTheme={(id, title) => {
+            setThemeView({ id, title });
+            setScreen('theme-detail');
+          }}
+          onSelectVariant={handleSelectVariant}
+          onOpenDrawer={() => setShowDrawer(true)}
+        />
+      )}
+
+      {screen === 'theme-detail' && (
+        <ThemeDetailScreen
+          themeId={themeView.id}
+          title={themeView.title}
+          favourites={favourites}
+          onBack={() => setScreen('home')}
+          onToggleFavourite={handleToggleFavourite}
+          onSelectVariant={handleSelectVariant}
+        />
+      )}
+
+      {screen === 'projects' && (
+        <ProjectsScreen
+          projects={savedProjects}
+          onOpenProject={(p) => {
+            const base = createProjectFromVariant();
+            setProject({
+              ...base,
+              ...p,
+              videoFilter: p.videoFilter ?? base.videoFilter,
+              effects: { ...base.effects, ...p.effects },
+              infoWidget: p.infoWidget ?? base.infoWidget,
+              topBar: p.topBar ?? base.topBar,
+              watermark: { ...base.watermark, ...p.watermark },
+              mainMedia: { ...base.mainMedia, ...p.mainMedia },
+            });
+            setHistoryPast([]);
+            setHistoryFuture([]);
+            setSelectedTarget(null);
+            setScreen('editor');
+          }}
+          onDuplicateProject={handleDuplicateProject}
+          onDeleteProject={handleDeleteProject}
+          onCreateNew={() => {
+            setProject(applyBrandDefaults(createProjectFromVariant()));
+            setScreen('editor');
+          }}
+          onOpenDrawer={() => setShowDrawer(true)}
+        />
+      )}
+
+      {screen === 'favourites' && (
+        <FavouritesScreen
+          favourites={favourites}
+          onToggleFavourite={handleToggleFavourite}
+          onSelectVariant={handleSelectVariant}
+          onOpenDrawer={() => setShowDrawer(true)}
+        />
+      )}
+
+      {screen === 'frames' && (
+        <MyFramesScreen
+          frames={customFrames}
+          onUploadFrame={(file) => {
+            const item: CustomFrameItem = {
+              id: `fr-${Date.now()}`,
+              name: file.name,
+              url: URL.createObjectURL(file),
+              createdAt: Date.now(),
+            };
+            setCustomFrames((prev) => [item, ...prev]);
+            showToast('Frame uploaded');
+          }}
+          onUseFrame={(fr) => {
+            const next = createProjectFromVariant();
+            next.frameOverlayUrl = fr.url;
+            setProject(next);
+            setScreen('editor');
+          }}
+          onDeleteFrame={(id) => setCustomFrames((prev) => prev.filter((f) => f.id !== id))}
+          onOpenDrawer={() => setShowDrawer(true)}
+        />
+      )}
+
+      {screen === 'editor' && (
+        <EditorScreen
+          project={project}
+          canvasRef={canvasRef}
+          selectedTarget={selectedTarget}
+          onSelectTarget={setSelectedTarget}
+          showSafeGuides={showSafeGuides}
+          onToggleSafeGuides={() => setShowSafeGuides((v) => !v)}
+          canUndo={historyPast.length > 0}
+          canRedo={historyFuture.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          isPlaying={isPlaying}
+          elapsedSeconds={elapsedSeconds}
+          videoTime={videoTime}
+          videoDuration={videoDuration}
+          onSeekMainVideo={(sec) => {
+            if (mainVideoRef.current) {
+              mainVideoRef.current.currentTime = sec;
+              setVideoTime(sec);
+            }
+          }}
+          cameraActive={cameraActive}
+          isExporting={isExporting}
+          exportSeconds={exportSeconds}
+          exportTargetSeconds={exportTargetSeconds}
+          exportedUrl={exportedUrl}
+          exportedExt={exportedExt}
+          onBack={() => setScreen('home')}
+          onChange={updateProject}
+          onTogglePlay={handleTogglePlay}
+          onSyncStart={syncStart}
+          onSaveProject={handleSaveProject}
+          onSaveBrandDefaults={handleSaveBrandDefaults}
+          onPlaySfx={(kind) => {
+            const mixer = ensureAudioConnected();
+            mixer.playSfx(kind);
+          }}
+          onStartCamera={handleStartCamera}
+          onStopCamera={handleStopCamera}
+          onStartExport={startExport}
+          onStopExport={stopExport}
+          onTakeSnapshot={handleTakeSnapshot}
+          onShareExport={handleShareExport}
+        />
+      )}
+
+      {/* Home Bottom Nav with Floating + Create Button (Screenshot 3) */}
+      {showHomeTabs && (
+        <nav className="home-bottom-nav">
+          <button
+            type="button"
+            className={`home-nav-item ${screen === 'home' ? 'active' : ''}`}
+            onClick={() => setScreen('home')}
+          >
+            <Home size={20} />
+            <span>Home</span>
+          </button>
+
+          <button
+            type="button"
+            className={`home-nav-item ${screen === 'projects' ? 'active' : ''}`}
+            onClick={() => setScreen('projects')}
+          >
+            <Folder size={20} />
+            <span>Projects</span>
+          </button>
+
+          <button
+            type="button"
+            className="create-fab-wrap"
+            onClick={() => {
+              setProject(applyBrandDefaults(createProjectFromVariant()));
+              setElapsedSeconds(0);
+              setIsPlaying(true);
+              setScreen('editor');
+            }}
+          >
+            <span className="create-fab">
+              <Plus size={22} />
+            </span>
+            <span>Create</span>
+          </button>
+
+          <button
+            type="button"
+            className={`home-nav-item ${screen === 'favourites' ? 'active' : ''}`}
+            onClick={() => setScreen('favourites')}
+          >
+            <Heart size={20} />
+            <span>Favourites</span>
+          </button>
+
+          <button
+            type="button"
+            className={`home-nav-item ${screen === 'frames' ? 'active' : ''}`}
+            onClick={() => setScreen('frames')}
+          >
+            <LayoutGrid size={20} />
+            <span>My Frames</span>
+          </button>
+        </nav>
+      )}
+
+      {/* Side Menu Drawer */}
+      {showDrawer && (
+        <div className="modal-backdrop" onClick={() => setShowDrawer(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-card-title">
+              <span>News Banno Pro — Studio</span>
+              <button type="button" className="icon-btn" onClick={() => setShowDrawer(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="ui-card">
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>Quick Actions</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  type="button"
+                  className="ui-btn primary"
+                  onClick={() => {
+                    setShowDrawer(false);
+                    setProject(createProjectFromVariant());
+                    setScreen('editor');
+                  }}
+                >
+                  + Create New News Video
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => {
+                    setShowDrawer(false);
+                    setThemeView({ id: 'theme-41', title: 'Theme-41' });
+                    setScreen('theme-detail');
+                  }}
+                >
+                  Browse Theme-41 (8 Layouts)
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => {
+                    setShowDrawer(false);
+                    setScreen('frames');
+                  }}
+                >
+                  Manage Custom PNG Frames
+                </button>
+                <button type="button" className="ui-btn" onClick={handleExportProjectsBackup}>
+                  Export Projects Backup (.json)
+                </button>
+                <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                  Import Backup (.json)
+                  <input
+                    type="file"
+                    accept="application/json"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleImportProjectsBackup(f);
+                      setShowDrawer(false);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="ui-card" style={{ marginBottom: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>
+                Windows & Desktop Shortcuts
+              </div>
+              <div style={{ fontSize: 11.5, color: '#6e6367', lineHeight: 1.5 }}>
+                Space: Play/Pause • Ctrl+Z: Undo • Ctrl+Y: Redo • Ctrl+S: Save Draft
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast-pill">{toast}</div>}
+    </div>
+  );
+}

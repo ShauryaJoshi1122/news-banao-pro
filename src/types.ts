@@ -1,0 +1,265 @@
+export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
+
+export type ResolutionPreset = '1280x720' | '1920x1080' | '720x1280' | '1080x1080';
+
+export type LayoutVariant =
+  | 'standard'
+  | 'pip-chroma'
+  | 'story-full'
+  | 'split-50'
+  | 'dual-box'
+  | 'reporter-split'
+  | 'right-story'
+  | 'right-story-pip';
+
+export type TemplateId =
+  | 'breaking-red'
+  | 'prime-navy'
+  | 'lband-flash'
+  | 'reels-pulse'
+  | 'express-24x7'
+  | 'festival-baisakhi'
+  | 'sports-live'
+  | 'stock-market';
+
+export type MediaFitMode = 'cover' | 'blur-bg' | 'contain';
+
+export type PipPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'split-left' | 'custom';
+
+export type BgmType = 'none' | 'builtin-breaking' | 'builtin-studio' | 'custom';
+
+export type AppScreen = 'home' | 'projects' | 'favourites' | 'frames' | 'theme-detail' | 'editor';
+
+export type EditorTool = 'bgm' | 'voice' | 'logo' | 'scroll' | 'lband' | 'sticker' | 'frame';
+
+export type EditableTarget =
+  | { kind: 'top-bar' }
+  | { kind: 'logo' }
+  | { kind: 'live-badge' }
+  | { kind: 'info-widget' }
+  | { kind: 'main-media' }
+  | { kind: 'pip-media' }
+  | { kind: 'story-panel' }
+  | { kind: 'dual-captions' }
+  | { kind: 'lower-headline' }
+  | { kind: 'ticker' }
+  | { kind: 'lband' }
+  | { kind: 'sticker-image' }
+  | { kind: 'text-layer'; id: string };
+
+export interface ChromaKeyConfig {
+  enabled: boolean;
+  color: string;
+  similarity: number;
+  smoothness: number;
+}
+
+export interface TextLayer {
+  id: string;
+  text: string;
+  fontFamily: 'Inter' | 'Oswald' | 'Noto Sans Devanagari';
+  fontSize: number;
+  color: string;
+  bgColor: string;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+  x: number;
+  y: number;
+}
+
+export interface NewsProjectState {
+  id: string;
+  name: string;
+  category: string;
+  themeId: string;
+  templateId: TemplateId;
+  layoutVariant: LayoutVariant;
+  aspectRatio: AspectRatio;
+  resolution: ResolutionPreset;
+  updatedAt: number;
+
+  channel: {
+    name: string;
+    tagline: string;
+    location: string;
+    showClock: boolean;
+    badgeText: string;
+    badgeBg: string;
+    showLiveDot: boolean;
+    logoUrl: string | null;
+    logoBg: string;
+    logoPosition: 'top-left' | 'top-right';
+  };
+
+  topBar: {
+    enabled: boolean;
+    text: string;
+    bgColor: string;
+    textColor: string;
+    fontSize: number; // multiplier 0.7..1.4
+  };
+
+  headline: {
+    enabled: boolean;
+    badgeLabel: string;
+    badgeTextColor: string;
+    title: string;
+    subtitle: string;
+    storyBody: string;
+    storyBgTop: string;
+    storyBgBottom: string;
+    storyTextColor: string;
+    storyFontSize: number; // multiplier 0.7..1.5
+    storyAlign: 'left' | 'center' | 'right';
+    leftCaption: string;
+    rightCaption: string;
+    captionBg: string;
+    captionTextColor: string;
+    fontSize: number;
+    fontFamily: 'Inter' | 'Oswald' | 'Noto Sans Devanagari';
+    badgeBg: string;
+    bannerBg: string;
+    textColor: string;
+  };
+
+  ticker: {
+    enabled: boolean;
+    text: string;
+    speed: number;
+    separator: string;
+    bgColor: string;
+    textColor: string;
+    labelText: string;
+    labelBg: string;
+    labelTextColor: string;
+  };
+
+  lBand: {
+    enabled: boolean;
+    side: 'left' | 'right';
+    title: string;
+    items: string[];
+    bgColor: string;
+    accentColor: string;
+    textColor: string;
+  };
+
+  watermark: {
+    badge: string;
+    customText: string;
+    opacity: number;
+    imageUrl: string | null;
+    imageX: number;
+    imageY: number;
+    imageScale: number;
+  };
+
+  frameOverlayUrl: string | null;
+  frameStyle: 'none' | 'gold-festive' | 'news-red' | 'studio-border';
+
+  videoFilter: {
+    preset: 'none' | 'crisp' | 'warm' | 'urgent' | 'bw';
+    brightness: number; // 60..140 (%)
+    contrast: number; // 70..150 (%)
+    saturate: number; // 0..180 (%)
+  };
+
+  infoWidget: {
+    enabled: boolean;
+    label: string;
+    value: string;
+    bgColor: string;
+  };
+
+  effects: {
+    breakingSweep: boolean;
+    urgentGlow: boolean;
+    pulseBadge: boolean;
+    breakingIntro: boolean;
+  };
+
+  textLayers: TextLayer[];
+
+  mainMedia: {
+    type: 'demo' | 'image' | 'video' | 'slideshow';
+    url: string | null;
+    slideshowUrls: string[];
+    slideDurationSec: number;
+    name: string;
+    fitMode: MediaFitMode;
+    volume: number;
+    muted: boolean;
+    playbackRate: number;
+    useStudioBackdrop: boolean;
+    kenBurns: 'none' | 'zoom-in' | 'zoom-out' | 'pan';
+  };
+
+  pipMedia: {
+    enabled: boolean;
+    type: 'image' | 'video' | 'camera';
+    url: string | null;
+    name: string;
+    position: PipPosition;
+    x: number;
+    y: number;
+    scale: number;
+    rounded: boolean;
+    borderColor: string;
+    volume: number;
+    muted: boolean;
+    chromaKey: ChromaKeyConfig;
+  };
+
+  audio: {
+    bgmType: BgmType;
+    bgmUrl: string | null;
+    bgmName: string;
+    bgmVolume: number;
+    voiceOverUrl: string | null;
+    voiceOverVolume: number;
+    ttsScript: string;
+    ttsLang: string;
+    ttsRate: number;
+    ttsPitch: number;
+  };
+}
+
+export interface NewsCategory {
+  id: string;
+  label: string;
+  themeId: string;
+}
+
+export interface ThemeVariantItem {
+  id: string;
+  themeId: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  aspectRatio: AspectRatio;
+  layoutVariant: LayoutVariant;
+  accentColor: string;
+  bannerBg: string;
+  bannerTextColor?: string;
+  tickerBg?: string;
+  tickerText?: string;
+  badgeLabel?: string;
+  watermarkBadge?: string;
+  topHeadline: string;
+  bottomHeadline: string;
+  storyBody?: string;
+  leftCaption?: string;
+  rightCaption?: string;
+  frameStyle?: NewsProjectState['frameStyle'];
+  infoWidget?: { enabled: boolean; label: string; value: string; bgColor: string };
+  lBand?: { enabled: boolean; side: 'left' | 'right'; title: string; items: string[] };
+  previewBg: string;
+}
+
+export interface CustomFrameItem {
+  id: string;
+  name: string;
+  url: string;
+  createdAt: number;
+}

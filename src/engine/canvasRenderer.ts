@@ -1,0 +1,1163 @@
+import { RESOLUTION_MAP } from '../templates/presets';
+import { ChromaKeyConfig, EditableTarget, MediaFitMode, NewsProjectState } from '../types';
+
+export interface RenderMediaSources {
+  mainImage: HTMLImageElement | null;
+  slideshowImages: HTMLImageElement[];
+  mainVideo: HTMLVideoElement | null;
+  pipImage: HTMLImageElement | null;
+  pipVideo: HTMLVideoElement | null;
+  logoImage: HTMLImageElement | null;
+  frameImage: HTMLImageElement | null;
+  stickerImage: HTMLImageElement | null;
+}
+
+export interface RectBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CanvasLayoutBoxes {
+  W: number;
+  H: number;
+  framePad: number;
+  topBar: RectBox | null;
+  logo: RectBox | null;
+  liveBadge: RectBox | null;
+  infoWidget: RectBox | null;
+  mainMedia: RectBox | null;
+  pipMedia: RectBox | null;
+  storyPanel: RectBox | null;
+  dualCaptions: RectBox | null;
+  lowerHeadline: RectBox | null;
+  ticker: RectBox | null;
+  lBand: RectBox | null;
+}
+
+let chromaCanvas: HTMLCanvasElement | null = null;
+let chromaCtx: CanvasRenderingContext2D | null = null;
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0');
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function getDrawableSize(el: HTMLImageElement | HTMLVideoElement): { w: number; h: number } {
+  if (el instanceof HTMLVideoElement) {
+    return { w: el.videoWidth || 0, h: el.videoHeight || 0 };
+  }
+  return { w: el.naturalWidth || 0, h: el.naturalHeight || 0 };
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function pointInBox(px: number, py: number, b: RectBox | null): boolean {
+  if (!b) return false;
+  return px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h;
+}
+
+export function getCanvasLayoutBoxes(
+  project: NewsProjectState,
+  pipAspect = 0.75
+): CanvasLayoutBoxes {
+  const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
+  const W = dims.width;
+  const H = dims.height;
+  const isPortrait = H > W;
+
+  const framePad = project.frameStyle === 'gold-festive' ? Math.round(W * 0.03) : 0;
+  const tickerH = project.ticker.enabled ? Math.round(H * (isPortrait ? 0.048 : 0.075)) : 0;
+  const topBarH = project.topBar.enabled ? Math.round(H * (isPortrait ? 0.068 : 0.088)) : 0;
+  const lBandW = project.lBand.enabled ? Math.round(W * (isPortrait ? 0.27 : 0.23)) : 0;
+
+  const stageX = framePad + (project.lBand.enabled && project.lBand.side === 'left' ? lBandW : 0);
+  const stageY = framePad + topBarH;
+  const stageW = W - framePad * 2 - lBandW;
+  const stageH = H - framePad * 2 - topBarH - tickerH;
+
+  const lowerH = project.headline.enabled ? Math.round(H * (isPortrait ? 0.085 : 0.1)) : 0;
+  const lowerY = H - framePad - tickerH - lowerH - 4;
+  const lowerHeadline: RectBox | null = project.headline.enabled
+    ? { x: framePad + 10, y: lowerY, w: W - framePad * 2 - 20, h: lowerH }
+    : null;
+
+  const ticker: RectBox | null =
+    project.ticker.enabled && tickerH > 0
+      ? { x: framePad, y: H - framePad - tickerH, w: W - framePad * 2, h: tickerH }
+      : null;
+
+  const topBar: RectBox | null =
+    project.topBar.enabled && topBarH > 0
+      ? { x: framePad, y: framePad, w: W - framePad * 2, h: topBarH }
+      : null;
+
+  const logoSize = Math.round((topBarH || Math.round(H * 0.085)) * 0.82);
+  const logoX =
+    project.channel.logoPosition === 'top-left' ? framePad + 12 : W - framePad - logoSize - 12;
+  const logoY = topBar ? framePad + (topBarH - logoSize) / 2 : framePad + 12;
+  const logo: RectBox = { x: logoX, y: logoY, w: logoSize, h: logoSize };
+
+  const liveBadge: RectBox | null = project.channel.badgeText.trim()
+    ? {
+        x: project.channel.logoPosition === 'top-left' ? W - framePad - 96 : framePad + 12,
+        y: topBar ? framePad + (topBarH - 28) / 2 : framePad + 12,
+        w: 84,
+        h: 28,
+      }
+    : null;
+
+  const infoWidget: RectBox | null = project.infoWidget?.enabled
+    ? {
+        x: framePad + 14,
+        y: (topBar ? framePad + topBarH : framePad) + 46,
+        w: 170,
+        h: 34,
+      }
+    : null;
+
+  const lBand: RectBox | null = project.lBand.enabled
+    ? {
+        x: project.lBand.side === 'left' ? framePad : W - framePad - lBandW,
+        y: framePad + topBarH,
+        w: lBandW,
+        h: stageH,
+      }
+    : null;
+
+  let mainMedia: RectBox | null = null;
+  let pipMedia: RectBox | null = null;
+  let storyPanel: RectBox | null = null;
+  let dualCaptions: RectBox | null = null;
+
+  const v = project.layoutVariant;
+  if (v === 'story-full') {
+    storyPanel = {
+      x: stageX + 14,
+      y: stageY + 12,
+      w: stageW - 28,
+      h: stageH - lowerH - 18,
+    };
+  } else if (v === 'split-50' || v === 'dual-box' || v === 'reporter-split') {
+    const leftRatio = v === 'reporter-split' ? 0.34 : 0.5;
+    const gap = Math.round(W * 0.012);
+    const leftW = Math.round((stageW - gap) * leftRatio);
+    const rightW = stageW - gap - leftW;
+    const boxH = v === 'dual-box' ? stageH - lowerH - Math.round(H * 0.075) : stageH - lowerH - 8;
+
+    pipMedia = { x: stageX, y: stageY, w: leftW, h: boxH };
+    mainMedia = { x: stageX + leftW + gap, y: stageY, w: rightW, h: boxH };
+
+    if (v === 'dual-box' || v === 'reporter-split') {
+      const capH = Math.round(H * 0.062);
+      dualCaptions = { x: stageX, y: stageY + boxH + 4, w: stageW, h: capH };
+    }
+  } else if (v === 'right-story' || v === 'right-story-pip') {
+    const gap = Math.round(W * 0.012);
+    const leftW = Math.round((stageW - gap) * 0.56);
+    const rightW = stageW - gap - leftW;
+    const panelH = stageH - lowerH - 10;
+
+    mainMedia = { x: stageX, y: stageY, w: leftW, h: panelH };
+    storyPanel = { x: stageX + leftW + gap, y: stageY, w: rightW, h: panelH };
+  } else {
+    mainMedia = { x: stageX, y: stageY, w: stageW, h: stageH - lowerH - 6 };
+  }
+
+  if (
+    project.pipMedia.enabled &&
+    v !== 'split-50' &&
+    v !== 'dual-box' &&
+    v !== 'reporter-split'
+  ) {
+    const pipW = Math.round(W * (project.pipMedia.scale / 100));
+    const pipH = Math.round(pipW * pipAspect);
+    let px = stageX + stageW - pipW - 18;
+    let py = H - framePad - tickerH - lowerH - 18 - pipH;
+
+    if (project.pipMedia.position === 'bottom-left' || v === 'right-story-pip') {
+      px = stageX + 16;
+    } else if (project.pipMedia.position === 'top-right') {
+      py = stageY + 14;
+    } else if (project.pipMedia.position === 'split-left') {
+      px = stageX + 16;
+      py = stageY + 14;
+    } else if (project.pipMedia.position === 'custom') {
+      px = Math.round((project.pipMedia.x / 100) * (W - pipW));
+      py = Math.round((project.pipMedia.y / 100) * (H - pipH - tickerH));
+    }
+    pipMedia = { x: px, y: py, w: pipW, h: pipH };
+  }
+
+  return {
+    W,
+    H,
+    framePad,
+    topBar,
+    logo,
+    liveBadge,
+    infoWidget,
+    mainMedia,
+    pipMedia,
+    storyPanel,
+    dualCaptions,
+    lowerHeadline,
+    ticker,
+    lBand,
+  };
+}
+
+export function hitTestCanvas(
+  px: number,
+  py: number,
+  project: NewsProjectState
+): EditableTarget {
+  const boxes = getCanvasLayoutBoxes(project);
+
+  // Check floating text layers from top to bottom
+  for (let i = project.textLayers.length - 1; i >= 0; i--) {
+    const l = project.textLayers[i];
+    const lx = (l.x / 100) * boxes.W;
+    const ly = (l.y / 100) * boxes.H;
+    const hitW = Math.max(180, l.text.length * l.fontSize * 0.55);
+    const hitH = l.fontSize * 1.5;
+    if (Math.abs(px - lx) <= hitW / 2 && Math.abs(py - ly) <= hitH / 2) {
+      return { kind: 'text-layer', id: l.id };
+    }
+  }
+
+  // Check custom draggable sticker image
+  if (project.watermark.imageUrl) {
+    const sw = Math.round(boxes.W * (project.watermark.imageScale / 100));
+    const sx = (project.watermark.imageX / 100) * boxes.W - sw / 2;
+    const sy = (project.watermark.imageY / 100) * boxes.H - sw / 2;
+    if (px >= sx && px <= sx + sw && py >= sy && py <= sy + sw) {
+      return { kind: 'sticker-image' };
+    }
+  }
+
+  if (pointInBox(px, py, boxes.logo)) return { kind: 'logo' };
+  if (pointInBox(px, py, boxes.liveBadge)) return { kind: 'live-badge' };
+  if (pointInBox(px, py, boxes.infoWidget)) return { kind: 'info-widget' };
+  if (pointInBox(px, py, boxes.topBar)) return { kind: 'top-bar' };
+  if (pointInBox(px, py, boxes.ticker)) return { kind: 'ticker' };
+  if (pointInBox(px, py, boxes.lowerHeadline)) return { kind: 'lower-headline' };
+  if (pointInBox(px, py, boxes.dualCaptions)) return { kind: 'dual-captions' };
+  if (pointInBox(px, py, boxes.lBand)) return { kind: 'lband' };
+  if (pointInBox(px, py, boxes.pipMedia)) return { kind: 'pip-media' };
+  if (pointInBox(px, py, boxes.storyPanel)) return { kind: 'story-panel' };
+  return { kind: 'main-media' };
+}
+
+function drawMediaInRect(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLImageElement | HTMLVideoElement,
+  b: RectBox,
+  fitMode: MediaFitMode,
+  filterStr = 'none',
+  kenBurns: 'none' | 'zoom-in' | 'zoom-out' | 'pan' = 'none',
+  timeSec = 0
+): void {
+  const { w: sw, h: sh } = getDrawableSize(source);
+  if (!sw || !sh) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(b.x, b.y, b.w, b.h);
+  ctx.clip();
+
+  // Compute subtle looping Ken Burns transform for still photos
+  let kbScale = 1;
+  let kbShiftX = 0;
+  if (kenBurns !== 'none' && source instanceof HTMLImageElement) {
+    const cycle = 0.5 - 0.5 * Math.cos((timeSec * Math.PI) / 6); // smooth 12s loop 0..1..0
+    if (kenBurns === 'zoom-in') kbScale = 1 + cycle * 0.14;
+    else if (kenBurns === 'zoom-out') kbScale = 1.14 - cycle * 0.14;
+    else if (kenBurns === 'pan') {
+      kbScale = 1.12;
+      kbShiftX = (cycle - 0.5) * b.w * 0.09;
+    }
+  }
+
+  if (fitMode === 'blur-bg') {
+    const coverScale = Math.max(b.w / sw, b.h / sh);
+    const cw = sw * coverScale;
+    const ch = sh * coverScale;
+    ctx.save();
+    ctx.filter = `blur(20px) brightness(0.55) ${filterStr === 'none' ? '' : filterStr}`.trim();
+    ctx.drawImage(source, b.x + (b.w - cw) / 2, b.y + (b.h - ch) / 2, cw, ch);
+    ctx.restore();
+
+    const containScale = Math.min(b.w / sw, b.h / sh) * kbScale;
+    const fw = sw * containScale;
+    const fh = sh * containScale;
+    ctx.filter = filterStr;
+    ctx.drawImage(source, b.x + (b.w - fw) / 2 + kbShiftX, b.y + (b.h - fh) / 2, fw, fh);
+  } else {
+    const scale =
+      (fitMode === 'cover' ? Math.max(b.w / sw, b.h / sh) : Math.min(b.w / sw, b.h / sh)) *
+      kbScale;
+    const dw = sw * scale;
+    const dh = sh * scale;
+    if (fitMode === 'contain') {
+      ctx.fillStyle = '#111318';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+    }
+    ctx.filter = filterStr;
+    ctx.drawImage(source, b.x + (b.w - dw) / 2 + kbShiftX, b.y + (b.h - dh) / 2, dw, dh);
+  }
+  ctx.restore();
+}
+
+function drawEmptyMediaPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  b: RectBox,
+  label: string,
+  greenTint = false,
+  animatedStudio = false,
+  timeSec = 0,
+  accentColor = '#dc2626'
+): void {
+  ctx.save();
+  if (animatedStudio && !greenTint) {
+    ctx.beginPath();
+    ctx.rect(b.x, b.y, b.w, b.h);
+    ctx.clip();
+
+    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+    grad.addColorStop(0, '#091124');
+    grad.addColorStop(0.55, '#132247');
+    grad.addColorStop(1, '#0b101e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.lineWidth = 1;
+    const step = Math.max(36, Math.round(b.w / 16));
+    const drift = (timeSec * 16) % step;
+    for (let x = b.x - step + drift; x < b.x + b.w + step; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, b.y);
+      ctx.lineTo(x, b.y + b.h);
+      ctx.stroke();
+    }
+    for (let y = b.y; y < b.y + b.h; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(b.x, y);
+      ctx.lineTo(b.x + b.w, y);
+      ctx.stroke();
+    }
+
+    const cx = b.x + b.w * 0.5;
+    const cy = b.y + b.h * 0.48;
+    const maxR = Math.min(b.w, b.h) * 0.36;
+    for (let i = 0; i < 3; i++) {
+      const phase = (timeSec * 0.25 + i * 0.33) % 1;
+      ctx.strokeStyle = accentColor;
+      ctx.globalAlpha = (1 - phase) * 0.28;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * (0.25 + phase * 0.9), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.fillStyle = greenTint ? '#16a34a' : '#1b1b1d';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+
+  if (label) {
+    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    ctx.font = `700 ${Math.max(13, Math.round(Math.min(b.w, b.h) * 0.052))}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, b.x + b.w / 2, b.y + b.h * 0.32);
+  }
+  ctx.restore();
+}
+
+function drawChromaKeyedSource(
+  source: HTMLImageElement | HTMLVideoElement,
+  targetW: number,
+  targetH: number,
+  chroma: ChromaKeyConfig
+): HTMLCanvasElement {
+  if (!chromaCanvas) {
+    chromaCanvas = document.createElement('canvas');
+    chromaCtx = chromaCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  const procW = Math.min(360, Math.max(120, Math.round(targetW)));
+  const procH = Math.max(90, Math.round((procW * targetH) / Math.max(1, targetW)));
+  if (chromaCanvas.width !== procW || chromaCanvas.height !== procH) {
+    chromaCanvas.width = procW;
+    chromaCanvas.height = procH;
+  }
+  const ctx = chromaCtx!;
+  ctx.clearRect(0, 0, procW, procH);
+  ctx.drawImage(source, 0, 0, procW, procH);
+
+  if (chroma.enabled) {
+    const imgData = ctx.getImageData(0, 0, procW, procH);
+    const data = imgData.data;
+    const [kr, kg, kb] = hexToRgb(chroma.color);
+    const simDist = (chroma.similarity / 100) * 260;
+    const smoothDist = Math.max(4, (chroma.smoothness / 100) * 180);
+
+    for (let i = 0; i < data.length; i += 4) {
+      const dr = data[i] - kr;
+      const dg = data[i + 1] - kg;
+      const db = data[i + 2] - kb;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist < simDist) {
+        data[i + 3] = 0;
+      } else if (dist < simDist + smoothDist) {
+        data[i + 3] = Math.round(data[i + 3] * ((dist - simDist) / smoothDist));
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+  return chromaCanvas;
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.trim().split(/\s+/);
+  if (!words.length || !words[0]) return [];
+  const lines: string[] = [];
+  let current = words[0];
+
+  for (let i = 1; i < words.length; i++) {
+    const test = `${current} ${words[i]}`;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      lines.push(current);
+      current = words[i];
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (lines.length < maxLines) {
+    lines.push(current);
+  } else if (lines.length === maxLines) {
+    const lastIdx = lines.length - 1;
+    while (ctx.measureText(`${lines[lastIdx]}…`).width > maxWidth && lines[lastIdx].length > 4) {
+      lines[lastIdx] = lines[lastIdx].slice(0, -1);
+    }
+    if (words.length > 1) lines[lastIdx] = `${lines[lastIdx].trim()}…`;
+  }
+  return lines;
+}
+
+function drawStoryPanel(
+  ctx: CanvasRenderingContext2D,
+  b: RectBox,
+  project: NewsProjectState
+): void {
+  ctx.save();
+  const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+  grad.addColorStop(0, project.headline.storyBgTop);
+  grad.addColorStop(1, project.headline.storyBgBottom);
+  ctx.fillStyle = grad;
+  drawRoundedRect(ctx, b.x, b.y, b.w, b.h, 8);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, b.x, b.y, b.w, b.h, 8);
+  ctx.stroke();
+
+  const fontSize = Math.max(
+    14,
+    Math.round(Math.min(b.w, b.h) * 0.088 * project.headline.storyFontSize)
+  );
+  ctx.fillStyle = project.headline.storyTextColor;
+  ctx.font = `700 ${fontSize}px "${project.headline.fontFamily}", Inter, sans-serif`;
+  ctx.textAlign = project.headline.storyAlign;
+  ctx.textBaseline = 'top';
+
+  const lines = wrapTextLines(ctx, project.headline.storyBody, b.w - 34, 7);
+  const lineH = fontSize * 1.38;
+  const startY = b.y + Math.max(16, (b.h - lines.length * lineH) / 2);
+  const tx =
+    project.headline.storyAlign === 'left'
+      ? b.x + 18
+      : project.headline.storyAlign === 'right'
+        ? b.x + b.w - 18
+        : b.x + b.w / 2;
+
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, tx, startY + idx * lineH);
+  });
+
+  ctx.fillStyle = project.headline.badgeBg;
+  ctx.fillRect(b.x + 12, b.y + 6, b.w - 24, 3);
+  ctx.restore();
+}
+
+function drawDecorativeFrame(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  style: NewsProjectState['frameStyle']
+): void {
+  if (style === 'none') return;
+  ctx.save();
+  if (style === 'gold-festive') {
+    const borderGrad = ctx.createLinearGradient(0, 0, W, H);
+    borderGrad.addColorStop(0, '#38bdf8');
+    borderGrad.addColorStop(0.45, '#fde047');
+    borderGrad.addColorStop(1, '#f59e0b');
+    ctx.strokeStyle = borderGrad;
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.032);
+    ctx.strokeRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(
+      Math.round(W * 0.025),
+      Math.round(H * 0.035),
+      W - Math.round(W * 0.05),
+      H - Math.round(H * 0.07)
+    );
+  } else if (style === 'news-red') {
+    ctx.strokeStyle = '#7e2d40';
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.026);
+    ctx.strokeRect(0, 0, W, H);
+  } else if (style === 'studio-border') {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.014);
+    ctx.strokeRect(0, 0, W, H);
+  }
+  ctx.restore();
+}
+
+export function renderNewsFrame(
+  ctx: CanvasRenderingContext2D,
+  project: NewsProjectState,
+  sources: RenderMediaSources,
+  timeMs: number,
+  selectedTarget: EditableTarget | null = null,
+  showSafeGuides = false
+): void {
+  const mainSrc =
+    project.mainMedia.type === 'video' && sources.mainVideo && sources.mainVideo.readyState >= 2
+      ? sources.mainVideo
+      : project.mainMedia.type === 'image' && sources.mainImage
+        ? sources.mainImage
+        : null;
+
+  const pipSrc =
+    project.pipMedia.enabled &&
+    (project.pipMedia.type === 'video' || project.pipMedia.type === 'camera') &&
+    sources.pipVideo &&
+    sources.pipVideo.readyState >= 2
+      ? sources.pipVideo
+      : project.pipMedia.enabled && project.pipMedia.type === 'image' && sources.pipImage
+        ? sources.pipImage
+        : null;
+
+  const pipSize = pipSrc ? getDrawableSize(pipSrc) : { w: 4, h: 3 };
+  const pipAspect = pipSize.w && pipSize.h ? pipSize.h / pipSize.w : 0.75;
+  const boxes = getCanvasLayoutBoxes(project, pipAspect);
+  const { W, H, framePad } = boxes;
+  const isPortrait = H > W;
+  const timeSec = timeMs / 1000;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(0, 0, W, H);
+
+  // 1. Main Media Box (with optional video filter)
+  const vf = project.videoFilter;
+  const filterParts = [
+    vf && vf.brightness !== 100 ? `brightness(${vf.brightness}%)` : '',
+    vf && vf.contrast !== 100 ? `contrast(${vf.contrast}%)` : '',
+    vf && vf.saturate !== 100 ? `saturate(${vf.saturate}%)` : '',
+    vf && vf.preset === 'bw' ? 'grayscale(100%)' : '',
+    vf && vf.preset === 'warm' ? 'sepia(22%)' : '',
+  ].filter(Boolean);
+  const filterStr = filterParts.length ? filterParts.join(' ') : 'none';
+
+  if (boxes.mainMedia) {
+    if (project.mainMedia.type === 'slideshow' && sources.slideshowImages.length > 0) {
+      const imgs = sources.slideshowImages;
+      const dur = Math.max(2, project.mainMedia.slideDurationSec || 4);
+      const totalIdx = Math.floor(timeSec / dur);
+      const curIdx = totalIdx % imgs.length;
+      const nextIdx = (curIdx + 1) % imgs.length;
+      const slideElapsed = timeSec - totalIdx * dur;
+      const fadeWindow = 0.6;
+      const kbMode = project.mainMedia.kenBurns ?? 'zoom-in';
+
+      drawMediaInRect(ctx, imgs[curIdx], boxes.mainMedia, project.mainMedia.fitMode, filterStr, kbMode, timeSec);
+      if (imgs.length > 1 && slideElapsed > dur - fadeWindow) {
+        const fadeAlpha = (slideElapsed - (dur - fadeWindow)) / fadeWindow;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, fadeAlpha));
+        drawMediaInRect(ctx, imgs[nextIdx], boxes.mainMedia, project.mainMedia.fitMode, filterStr, kbMode, timeSec);
+        ctx.restore();
+      }
+    } else if (mainSrc) {
+      drawMediaInRect(
+        ctx,
+        mainSrc,
+        boxes.mainMedia,
+        project.mainMedia.fitMode,
+        filterStr,
+        project.mainMedia.type === 'image' ? project.mainMedia.kenBurns ?? 'zoom-in' : 'none',
+        timeSec
+      );
+    } else {
+      drawEmptyMediaPlaceholder(
+        ctx,
+        boxes.mainMedia,
+        'TAP TO ADD VIDEO / PHOTO',
+        project.layoutVariant === 'pip-chroma',
+        project.mainMedia.useStudioBackdrop,
+        timeSec,
+        project.headline.badgeBg
+      );
+    }
+  }
+
+  // 2. Story Panel Box
+  if (boxes.storyPanel) {
+    drawStoryPanel(ctx, boxes.storyPanel, project);
+  }
+
+  // 3. Split / Dual / Reporter / Floating PiP Media
+  if (boxes.pipMedia && project.pipMedia.enabled) {
+    const pb = boxes.pipMedia;
+    const isSplitMode =
+      project.layoutVariant === 'split-50' ||
+      project.layoutVariant === 'dual-box' ||
+      project.layoutVariant === 'reporter-split';
+
+    if (isSplitMode) {
+      if (pipSrc) {
+        drawMediaInRect(ctx, pipSrc, pb, 'cover');
+      } else {
+        drawEmptyMediaPlaceholder(ctx, pb, 'ANCHOR / CLIP 2');
+      }
+    } else if (pipSrc) {
+      ctx.save();
+      if (project.pipMedia.chromaKey.enabled) {
+        const keyed = drawChromaKeyedSource(pipSrc, pb.w, pb.h, project.pipMedia.chromaKey);
+        ctx.drawImage(keyed, pb.x, pb.y, pb.w, pb.h);
+      } else {
+        drawRoundedRect(ctx, pb.x, pb.y, pb.w, pb.h, project.pipMedia.rounded ? 16 : 4);
+        ctx.clip();
+        ctx.drawImage(pipSrc, pb.x, pb.y, pb.w, pb.h);
+        ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = project.pipMedia.borderColor;
+        ctx.lineWidth = 4;
+        drawRoundedRect(ctx, pb.x, pb.y, pb.w, pb.h, project.pipMedia.rounded ? 16 : 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      drawEmptyMediaPlaceholder(ctx, pb, 'ANCHOR PiP');
+    }
+  }
+
+  // 4. Dual Captions / Reporter Name Strip
+  if (boxes.dualCaptions && boxes.pipMedia && boxes.mainMedia) {
+    const cb = boxes.dualCaptions;
+    ctx.save();
+    ctx.fillStyle = project.headline.captionBg;
+    if (project.layoutVariant === 'dual-box') {
+      ctx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
+      ctx.fillRect(boxes.mainMedia.x, cb.y, boxes.mainMedia.w, cb.h);
+      ctx.fillStyle = project.headline.captionTextColor;
+      ctx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        project.headline.leftCaption || 'TYPE TEXT HERE',
+        boxes.pipMedia.x + boxes.pipMedia.w / 2,
+        cb.y + cb.h / 2
+      );
+      ctx.fillText(
+        project.headline.rightCaption || 'TYPE TEXT HERE',
+        boxes.mainMedia.x + boxes.mainMedia.w / 2,
+        cb.y + cb.h / 2
+      );
+    } else if (project.layoutVariant === 'reporter-split') {
+      ctx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
+      ctx.fillStyle = project.headline.captionTextColor;
+      ctx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        project.headline.leftCaption || project.channel.location || 'REPORTER',
+        boxes.pipMedia.x + boxes.pipMedia.w / 2,
+        cb.y + cb.h / 2
+      );
+    }
+    ctx.restore();
+  }
+
+  // 5. Top Header Bar
+  if (boxes.topBar) {
+    const tb = boxes.topBar;
+    ctx.save();
+    ctx.fillStyle = project.topBar.bgColor;
+    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+
+    if (project.effects?.breakingSweep) {
+      const sweepPhase = (timeSec * 0.45) % 1.4;
+      const sx = tb.x + sweepPhase * tb.w - tb.w * 0.2;
+      const sweepGrad = ctx.createLinearGradient(sx, tb.y, sx + tb.w * 0.2, tb.y);
+      sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+      sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sweepGrad;
+      ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+    }
+
+    ctx.fillStyle = project.topBar.textColor;
+    ctx.font = `900 ${Math.round(tb.h * 0.44 * project.topBar.fontSize)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(project.topBar.text, tb.x + tb.w / 2, tb.y + tb.h / 2, tb.w - Math.round(W * 0.28));
+    ctx.restore();
+  }
+
+  // Channel Logo
+  if (boxes.logo) {
+    const lb = boxes.logo;
+    ctx.save();
+    ctx.fillStyle = project.channel.logoBg;
+    drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
+    ctx.fill();
+
+    if (sources.logoImage && sources.logoImage.naturalWidth > 0) {
+      drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
+      ctx.clip();
+      ctx.drawImage(sources.logoImage, lb.x, lb.y, lb.w, lb.h);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 ${Math.round(lb.w * 0.34)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LOGO', lb.x + lb.w / 2, lb.y + lb.h / 2);
+    }
+    ctx.restore();
+  }
+
+  // Live Badge + Location/Clock sub-pill
+  if (boxes.liveBadge && project.channel.badgeText.trim()) {
+    const lv = boxes.liveBadge;
+    ctx.save();
+    ctx.fillStyle = project.channel.badgeBg;
+    drawRoundedRect(ctx, lv.x, lv.y, lv.w, lv.h, 6);
+    ctx.fill();
+    if (project.channel.showLiveDot) {
+      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(timeSec * 4));
+      ctx.fillStyle = `rgba(239,68,68,${pulse.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(lv.x + 14, lv.y + lv.h / 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 13px Inter, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(project.channel.badgeText.toUpperCase(), lv.x + 24, lv.y + lv.h / 2);
+
+    // Location & Live Clock pill just below Live Badge
+    if (project.channel.showClock || project.channel.location.trim()) {
+      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const meta = [
+        project.channel.location.trim().toUpperCase(),
+        project.channel.showClock ? nowStr : '',
+      ]
+        .filter(Boolean)
+        .join(' • ');
+      if (meta) {
+        ctx.font = '700 11.5px Inter, sans-serif';
+        const mw = ctx.measureText(meta).width + 16;
+        const mx = project.channel.logoPosition === 'top-left' ? W - framePad - mw - 12 : lv.x;
+        const my = lv.y + lv.h + 14;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        drawRoundedRect(ctx, mx, my, mw, 22, 5);
+        ctx.fill();
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillText(meta, mx + 8, my + 11);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 6. L-Band Sidebar
+  if (boxes.lBand) {
+    const lb = boxes.lBand;
+    ctx.save();
+    ctx.fillStyle = project.lBand.bgColor;
+    ctx.fillRect(lb.x, lb.y, lb.w, lb.h);
+    ctx.fillStyle = project.lBand.accentColor;
+    ctx.fillRect(lb.x, lb.y, lb.w, 38);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 15px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(project.lBand.title, lb.x + lb.w / 2, lb.y + 19);
+
+    let iy = lb.y + 52;
+    ctx.font = `700 15px "${project.headline.fontFamily}", Inter, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (const item of project.lBand.items.slice(0, 5)) {
+      if (!item.trim()) continue;
+      const lines = wrapTextLines(ctx, item, lb.w - 24, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      drawRoundedRect(ctx, lb.x + 8, iy, lb.w - 16, lines.length * 22 + 12, 6);
+      ctx.fill();
+      ctx.fillStyle = project.lBand.textColor;
+      lines.forEach((ln, idx) => ctx.fillText(ln, lb.x + 14, iy + 6 + idx * 22));
+      iy += lines.length * 22 + 20;
+    }
+    ctx.restore();
+  }
+
+  // 7. Lower-Third Breaking Headline Bar
+  if (boxes.lowerHeadline) {
+    const lh = boxes.lowerHeadline;
+    ctx.save();
+    ctx.fillStyle = project.headline.bannerBg;
+    drawRoundedRect(ctx, lh.x, lh.y, lh.w, lh.h, 8);
+    ctx.fill();
+
+    const tagW = Math.round(Math.min(W * 0.2, 195));
+    ctx.fillStyle = project.headline.badgeBg;
+    drawRoundedRect(ctx, lh.x, lh.y, tagW, lh.h, 8);
+    ctx.fill();
+
+    if (project.effects?.pulseBadge) {
+      const pAlpha = 0.08 + 0.16 * Math.abs(Math.sin(timeSec * 3.5));
+      ctx.fillStyle = `rgba(255,255,255,${pAlpha.toFixed(2)})`;
+      drawRoundedRect(ctx, lh.x, lh.y, tagW, lh.h, 8);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = project.headline.badgeTextColor;
+    ctx.font = `900 ${Math.round(lh.h * 0.28)}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const badgeWords = wrapTextLines(ctx, project.headline.badgeLabel || 'BREAKING NEWS', tagW - 14, 2);
+    badgeWords.forEach((wLine, idx) => {
+      const offset = badgeWords.length === 1 ? 0 : idx === 0 ? -lh.h * 0.17 : lh.h * 0.17;
+      ctx.fillText(wLine, lh.x + tagW / 2, lh.y + lh.h / 2 + offset);
+    });
+
+    const headFont = Math.round(lh.h * 0.37 * project.headline.fontSize);
+    ctx.fillStyle = project.headline.textColor;
+    ctx.font = `800 ${headFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const hLines = wrapTextLines(ctx, project.headline.title, lh.w - tagW - 28, isPortrait ? 2 : 1);
+    hLines.forEach((ln, idx) => {
+      const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
+      ctx.fillText(ln, lh.x + tagW + 14, lh.y + lh.h / 2 + offset);
+    });
+    ctx.restore();
+  }
+
+  // 8. Scrolling Bottom Ticker
+  if (boxes.ticker) {
+    const tb = boxes.ticker;
+    ctx.save();
+    ctx.fillStyle = project.ticker.bgColor;
+    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+
+    let labelW = 0;
+    const labelTxt = project.ticker.labelText.trim().toUpperCase();
+    const tickFont = Math.round(tb.h * 0.46);
+    if (labelTxt) {
+      ctx.font = `900 ${Math.round(tickFont * 0.9)}px Inter, sans-serif`;
+      labelW = ctx.measureText(labelTxt).width + 24;
+      ctx.fillStyle = project.ticker.labelBg;
+      ctx.fillRect(tb.x, tb.y, labelW, tb.h);
+      ctx.fillStyle = project.ticker.labelTextColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelTxt, tb.x + labelW / 2, tb.y + tb.h / 2);
+    }
+
+    ctx.beginPath();
+    ctx.rect(tb.x + labelW, tb.y, tb.w - labelW, tb.h);
+    ctx.clip();
+
+    const sep = `   ${project.ticker.separator || '●'}   `;
+    const phrase = `${project.ticker.text.trim() || 'LIVE NEWS UPDATES'}${sep}`;
+    ctx.font = `700 ${tickFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
+    const phraseW = Math.max(200, ctx.measureText(phrase).width);
+    const offset = (timeSec * project.ticker.speed) % phraseW;
+    ctx.fillStyle = project.ticker.textColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    let drawX = tb.x + labelW - offset;
+    while (drawX < tb.x + tb.w + phraseW) {
+      ctx.fillText(phrase, drawX, tb.y + tb.h / 2);
+      drawX += phraseW;
+    }
+    ctx.restore();
+  }
+
+  // 9. Decorative Frame & Custom PNG Overlay + Urgent Glow
+  if (project.effects?.urgentGlow) {
+    const alpha = 0.22 + 0.28 * Math.abs(Math.sin(timeSec * 3.8));
+    ctx.save();
+    ctx.strokeStyle = `rgba(239, 68, 68, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = Math.round(Math.min(W, H) * 0.018);
+    ctx.strokeRect(0, 0, W, H);
+    ctx.restore();
+  }
+  drawDecorativeFrame(ctx, W, H, project.frameStyle);
+  if (sources.frameImage && sources.frameImage.naturalWidth > 0) {
+    ctx.drawImage(sources.frameImage, 0, 0, W, H);
+  }
+
+  // 10. Watermark / Stamp & Custom Overlay Sticker Image
+  if (project.watermark.badge || project.watermark.customText || sources.stickerImage) {
+    const wy = (boxes.topBar ? boxes.topBar.y + boxes.topBar.h : framePad) + 12;
+    ctx.save();
+    ctx.globalAlpha = project.watermark.opacity;
+    if (project.watermark.badge) {
+      ctx.font = '800 16px Inter, sans-serif';
+      const bw = ctx.measureText(project.watermark.badge).width + 20;
+      ctx.fillStyle = '#facc15';
+      drawRoundedRect(ctx, framePad + 16, wy, bw, 28, 6);
+      ctx.fill();
+      ctx.fillStyle = '#111827';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(project.watermark.badge, framePad + 26, wy + 14);
+    }
+    if (project.watermark.customText) {
+      ctx.font = '700 16px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(project.watermark.customText, W - framePad - 16, wy);
+    }
+    if (sources.stickerImage && sources.stickerImage.naturalWidth > 0) {
+      const sw = Math.round(W * (project.watermark.imageScale / 100));
+      const sh = Math.round(
+        sw * (sources.stickerImage.naturalHeight / Math.max(1, sources.stickerImage.naturalWidth))
+      );
+      const sx = (project.watermark.imageX / 100) * W - sw / 2;
+      const sy = (project.watermark.imageY / 100) * H - sh / 2;
+      ctx.drawImage(sources.stickerImage, sx, sy, sw, sh);
+    }
+    ctx.restore();
+  }
+
+  // 11. Floating Text Layers
+  for (const layer of project.textLayers) {
+    ctx.save();
+    const scaledSize = Math.round(layer.fontSize * (Math.min(W, H) / 720));
+    const weight = layer.bold ? '800' : '500';
+    const slant = layer.italic ? 'italic ' : '';
+    ctx.font = `${slant}${weight} ${scaledSize}px "${layer.fontFamily}", Inter, sans-serif`;
+    ctx.textAlign = layer.align;
+    ctx.textBaseline = 'middle';
+
+    const lx = (layer.x / 100) * W;
+    const ly = (layer.y / 100) * H;
+    const tw = ctx.measureText(layer.text).width;
+
+    if (layer.bgColor && layer.bgColor !== 'transparent') {
+      const boxX =
+        layer.align === 'center' ? lx - tw / 2 - 10 : layer.align === 'right' ? lx - tw - 10 : lx - 10;
+      ctx.fillStyle = layer.bgColor;
+      drawRoundedRect(ctx, boxX, ly - scaledSize * 0.72, tw + 20, scaledSize * 1.44, 6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = layer.color;
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(layer.text, lx, ly);
+    ctx.restore();
+  }
+
+  // Info Widget (Weather / Score / Market Pill)
+  if (boxes.infoWidget && project.infoWidget?.enabled) {
+    const iw = boxes.infoWidget;
+    ctx.save();
+    ctx.fillStyle = project.infoWidget.bgColor;
+    drawRoundedRect(ctx, iw.x, iw.y, iw.w, iw.h, 7);
+    ctx.fill();
+
+    const leftW = Math.round(iw.w * 0.48);
+    ctx.fillStyle = project.headline.badgeBg;
+    drawRoundedRect(ctx, iw.x, iw.y, leftW, iw.h, 7);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 13px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(project.infoWidget.label.slice(0, 10), iw.x + leftW / 2, iw.y + iw.h / 2);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = '800 13px Inter, sans-serif';
+    ctx.fillText(
+      project.infoWidget.value.slice(0, 10),
+      iw.x + leftW + (iw.w - leftW) / 2,
+      iw.y + iw.h / 2
+    );
+    ctx.restore();
+  }
+
+  // 12. Breaking News Intro Flash Sting (first 2.1s when enabled)
+  if (project.effects?.breakingIntro && timeSec < 2.1) {
+    const t = timeSec / 2.1;
+    const alpha = t < 0.15 ? t / 0.15 : t > 0.78 ? (1 - t) / 0.22 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    const introGrad = ctx.createLinearGradient(0, 0, W, H);
+    introGrad.addColorStop(0, '#7f1d1d');
+    introGrad.addColorStop(0.5, project.headline.badgeBg);
+    introGrad.addColorStop(1, '#111827');
+    ctx.fillStyle = introGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const scalePulse = 0.92 + 0.08 * Math.sin(timeSec * 8);
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(scalePulse, scalePulse);
+
+    ctx.fillStyle = '#facc15';
+    drawRoundedRect(ctx, -220, -64, 440, 128, 14);
+    ctx.fill();
+
+    ctx.fillStyle = '#111827';
+    ctx.font = '900 44px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(project.headline.badgeLabel || 'BREAKING NEWS', 0, -10);
+
+    ctx.fillStyle = '#7f1d1d';
+    ctx.font = '800 18px Inter, sans-serif';
+    ctx.fillText(project.channel.name.toUpperCase(), 0, 34);
+    ctx.restore();
+  }
+
+  // 13. Interactive Selection Outline (Preview ONLY, omitted during export/snapshot)
+  if (selectedTarget) {
+    let highlight: RectBox | null = null;
+    switch (selectedTarget.kind) {
+      case 'top-bar':
+        highlight = boxes.topBar;
+        break;
+      case 'logo':
+        highlight = boxes.logo;
+        break;
+      case 'live-badge':
+        highlight = boxes.liveBadge;
+        break;
+      case 'info-widget':
+        highlight = boxes.infoWidget;
+        break;
+      case 'main-media':
+        highlight = boxes.mainMedia;
+        break;
+      case 'pip-media':
+        highlight = boxes.pipMedia;
+        break;
+      case 'story-panel':
+        highlight = boxes.storyPanel;
+        break;
+      case 'dual-captions':
+        highlight = boxes.dualCaptions;
+        break;
+      case 'lower-headline':
+        highlight = boxes.lowerHeadline;
+        break;
+      case 'ticker':
+        highlight = boxes.ticker;
+        break;
+      case 'lband':
+        highlight = boxes.lBand;
+        break;
+      case 'sticker-image': {
+        const sw = Math.round(W * (project.watermark.imageScale / 100));
+        const sx = (project.watermark.imageX / 100) * W - sw / 2;
+        const sy = (project.watermark.imageY / 100) * H - sw / 2;
+        highlight = { x: sx, y: sy, w: sw, h: sw };
+        break;
+      }
+      case 'text-layer': {
+        const l = project.textLayers.find((x) => x.id === selectedTarget.id);
+        if (l) {
+          const lx = (l.x / 100) * W;
+          const ly = (l.y / 100) * H;
+          const w = Math.max(160, l.text.length * l.fontSize * 0.55);
+          const h = l.fontSize * 1.5;
+          highlight = { x: lx - w / 2, y: ly - h / 2, w, h };
+        }
+        break;
+      }
+    }
+
+    if (highlight) {
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(highlight.x + 2, highlight.y + 2, highlight.w - 4, highlight.h - 4);
+      ctx.restore();
+    }
+  }
+
+  // 13. Broadcast Safe Guides (Preview ONLY)
+  if (showSafeGuides) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 6]);
+    ctx.strokeRect(W * 0.06, H * 0.06, W * 0.88, H * 0.88);
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0);
+    ctx.lineTo(W / 2, H);
+    ctx.moveTo(0, H / 2);
+    ctx.lineTo(W, H / 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}

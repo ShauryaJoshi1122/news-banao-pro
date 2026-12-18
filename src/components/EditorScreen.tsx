@@ -39,7 +39,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { getCanvasLayoutBoxes, hitTestCanvas } from '../engine/canvasRenderer';
+import { getCanvasLayoutBoxes, getSequenceTotalSeconds, hitTestCanvas } from '../engine/canvasRenderer';
 import {
   COLOR_THEMES,
   RESOLUTION_MAP,
@@ -56,6 +56,7 @@ import {
   NewsProjectState,
   PipPosition,
   ResolutionPreset,
+  TemplateSequenceItem,
   TextLayer,
 } from '../types';
 
@@ -100,6 +101,7 @@ interface Props {
     scale?: 'native' | 'fast-720p' | 'turbo-540p';
   }) => void;
   onStopExport: () => void;
+  onPreviewPhase?: (phase: 'intro' | 'outro' | null) => void;
   onTakeSnapshot: () => void;
   onShareExport: () => void;
 }
@@ -146,10 +148,14 @@ export const EditorScreen: React.FC<Props> = ({
   onStopCamera,
   onStartExport,
   onStopExport,
+  onPreviewPhase,
   onTakeSnapshot,
   onShareExport,
 }) => {
   const [activeTool, setActiveTool] = useState<EditorTool>('sticker');
+  const [selectedPresetToAppend, setSelectedPresetToAppend] = useState<string>(
+    THEME_VARIANTS[0]?.id || ''
+  );
   const [textSubTab, setTextSubTab] = useState<'text' | 'recent' | 'stock'>('text');
   const [draftText, setDraftText] = useState('');
   const [recentTexts, setRecentTexts] = useState<string[]>([
@@ -2312,25 +2318,49 @@ export const EditorScreen: React.FC<Props> = ({
             <>
               <div className="ui-card">
                 <div className="ui-card-title">
-                  <span>Mic Voice-Over Recording</span>
+                  <span>Voice-Over (Record Mic or Upload Audio)</span>
                   {isRecordingVo && <span style={{ color: '#dc2626' }}>REC {voSeconds}s</span>}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {!isRecordingVo ? (
                     <button type="button" className="ui-btn primary" onClick={startVoRecord}>
-                      <Mic size={14} /> Record Voice-Over
+                      <Mic size={14} /> Record Mic
                     </button>
                   ) : (
                     <button type="button" className="ui-btn primary" onClick={stopVoRecord}>
                       <Square size={14} /> Stop ({voSeconds}s)
                     </button>
                   )}
+                  <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} /> Upload Custom Audio
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const url = URL.createObjectURL(f);
+                        onChange((p) => ({
+                          ...p,
+                          audio: {
+                            ...p.audio,
+                            voiceOverUrl: url,
+                            voiceOverName: f.name,
+                          },
+                        }));
+                      }}
+                    />
+                  </label>
                   {project.audio.voiceOverUrl && (
                     <button
                       type="button"
                       className="ui-btn"
                       onClick={() =>
-                        onChange((p) => ({ ...p, audio: { ...p.audio, voiceOverUrl: null } }))
+                        onChange((p) => ({
+                          ...p,
+                          audio: { ...p.audio, voiceOverUrl: null, voiceOverName: '' },
+                        }))
                       }
                     >
                       <Trash2 size={14} /> Clear
@@ -2342,6 +2372,11 @@ export const EditorScreen: React.FC<Props> = ({
                 )}
                 {project.audio.voiceOverUrl && (
                   <div style={{ marginTop: 10 }}>
+                    {project.audio.voiceOverName && (
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#6e6367', marginBottom: 4 }}>
+                        Track: {project.audio.voiceOverName}
+                      </div>
+                    )}
                     <audio
                       controls
                       src={project.audio.voiceOverUrl}
@@ -2973,6 +3008,489 @@ export const EditorScreen: React.FC<Props> = ({
                 </div>
               </div>
 
+              {/* Video Intro & Outro Studio */}
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Video size={15} color="#881d38" /> Video Intro & Outro Cards
+                  </span>
+                </div>
+
+                {/* Intro Section */}
+                <div
+                  style={{
+                    background: '#faf5f7',
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    padding: 10,
+                    marginBottom: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 800 }}>Enable Intro</span>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {project.introOutro?.introEnabled && onPreviewPhase && (
+                        <button
+                          type="button"
+                          className="ui-pill active"
+                          onClick={() => onPreviewPhase('intro')}
+                        >
+                          Preview Intro
+                        </button>
+                      )}
+                      <input
+                        type="checkbox"
+                        checked={Boolean(project.introOutro?.introEnabled)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          onChange((p) => ({
+                            ...p,
+                            introOutro: {
+                              ...(p.introOutro ?? {
+                                introEnabled: false,
+                                introDurationSec: 2.5,
+                                introTitle: p.headline.badgeLabel || 'BREAKING NEWS',
+                                introSubtitle: 'LIVE EXCLUSIVE REPORT',
+                                introMediaUrl: null,
+                                introMediaType: 'card',
+                                outroEnabled: false,
+                                outroDurationSec: 3,
+                                outroTitle: 'THANKS FOR WATCHING',
+                                outroSubtitle: 'LIKE • SHARE • SUBSCRIBE',
+                                outroMediaUrl: null,
+                                outroMediaType: 'card',
+                              }),
+                              introEnabled: checked,
+                            },
+                          }));
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {project.introOutro?.introEnabled && (
+                    <>
+                      <div className="ui-grid-2">
+                        <div className="ui-field">
+                          <label>Intro Headline</label>
+                          <input
+                            type="text"
+                            value={project.introOutro.introTitle}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: { ...p.introOutro!, introTitle: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="ui-field">
+                          <label>Intro Duration</label>
+                          <select
+                            value={project.introOutro.introDurationSec}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  introDurationSec: parseFloat(e.target.value) || 2.5,
+                                },
+                              }))
+                            }
+                          >
+                            <option value={1.5}>1.5s</option>
+                            <option value={2.5}>2.5s</option>
+                            <option value={3.5}>3.5s</option>
+                            <option value={5}>5s</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="ui-field">
+                        <label>Intro Subtitle</label>
+                        <input
+                          type="text"
+                          value={project.introOutro.introSubtitle}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              introOutro: { ...p.introOutro!, introSubtitle: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <label className="ui-btn" style={{ cursor: 'pointer', minHeight: 32, padding: '5px 10px', fontSize: 12 }}>
+                          <Upload size={13} /> Upload Intro Photo/Video
+                          <input
+                            type="file"
+                            accept="video/*,image/*"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              const isVid = f.type.startsWith('video/');
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  introMediaUrl: URL.createObjectURL(f),
+                                  introMediaType: isVid ? 'video' : 'image',
+                                },
+                              }));
+                            }}
+                          />
+                        </label>
+                        {project.introOutro.introMediaUrl && (
+                          <button
+                            type="button"
+                            className="ui-pill"
+                            onClick={() =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  introMediaUrl: null,
+                                  introMediaType: 'card',
+                                },
+                              }))
+                            }
+                          >
+                            Use Card
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Outro Section */}
+                <div
+                  style={{
+                    background: '#faf5f7',
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    padding: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 800 }}>Enable Outro (End Card)</span>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {project.introOutro?.outroEnabled && onPreviewPhase && (
+                        <button
+                          type="button"
+                          className="ui-pill active"
+                          onClick={() => onPreviewPhase('outro')}
+                        >
+                          Preview Outro
+                        </button>
+                      )}
+                      <input
+                        type="checkbox"
+                        checked={Boolean(project.introOutro?.outroEnabled)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          onChange((p) => ({
+                            ...p,
+                            introOutro: {
+                              ...(p.introOutro ?? {
+                                introEnabled: false,
+                                introDurationSec: 2.5,
+                                introTitle: p.headline.badgeLabel || 'BREAKING NEWS',
+                                introSubtitle: 'LIVE EXCLUSIVE REPORT',
+                                introMediaUrl: null,
+                                introMediaType: 'card',
+                                outroEnabled: false,
+                                outroDurationSec: 3,
+                                outroTitle: 'THANKS FOR WATCHING',
+                                outroSubtitle: 'LIKE • SHARE • SUBSCRIBE',
+                                outroMediaUrl: null,
+                                outroMediaType: 'card',
+                              }),
+                              outroEnabled: checked,
+                            },
+                          }));
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {project.introOutro?.outroEnabled && (
+                    <>
+                      <div className="ui-grid-2">
+                        <div className="ui-field">
+                          <label>Outro Headline</label>
+                          <input
+                            type="text"
+                            value={project.introOutro.outroTitle}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: { ...p.introOutro!, outroTitle: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="ui-field">
+                          <label>Outro Duration</label>
+                          <select
+                            value={project.introOutro.outroDurationSec}
+                            onChange={(e) =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  outroDurationSec: parseFloat(e.target.value) || 3,
+                                },
+                              }))
+                            }
+                          >
+                            <option value={2}>2s</option>
+                            <option value={3}>3s</option>
+                            <option value={4}>4s</option>
+                            <option value={5}>5s</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="ui-field">
+                        <label>Outro Subtitle / CTA</label>
+                        <input
+                          type="text"
+                          value={project.introOutro.outroSubtitle}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              introOutro: { ...p.introOutro!, outroSubtitle: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <label className="ui-btn" style={{ cursor: 'pointer', minHeight: 32, padding: '5px 10px', fontSize: 12 }}>
+                          <Upload size={13} /> Upload Outro Photo/Video
+                          <input
+                            type="file"
+                            accept="video/*,image/*"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              const isVid = f.type.startsWith('video/');
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  outroMediaUrl: URL.createObjectURL(f),
+                                  outroMediaType: isVid ? 'video' : 'image',
+                                },
+                              }));
+                            }}
+                          />
+                        </label>
+                        {project.introOutro.outroMediaUrl && (
+                          <button
+                            type="button"
+                            className="ui-pill"
+                            onClick={() =>
+                              onChange((p) => ({
+                                ...p,
+                                introOutro: {
+                                  ...p.introOutro!,
+                                  outroMediaUrl: null,
+                                  outroMediaType: 'card',
+                                },
+                              }))
+                            }
+                          >
+                            Use Card
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Multiple Templates in One Video Sequencer */}
+              <div className="ui-card">
+                <div className="ui-card-title">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Layers size={15} color="#881d38" /> Multiple Templates in One Video
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(project.sequenceEnabled)}
+                    onChange={(e) =>
+                      onChange((p) => ({ ...p, sequenceEnabled: e.target.checked }))
+                    }
+                  />
+                </div>
+                <p style={{ fontSize: 11.5, color: '#6e6367', margin: '0 0 8px' }}>
+                  Combine multiple layouts & headlines in one continuous bulletin video (Total: {getSequenceTotalSeconds(project)}s).
+                </p>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <button
+                    type="button"
+                    className="ui-btn primary"
+                    style={{ minHeight: 34, padding: '6px 10px', fontSize: 12 }}
+                    onClick={() => {
+                      const item: TemplateSequenceItem = {
+                        id: `seq-${Date.now()}`,
+                        title: `Scene ${(project.templateSequence?.length ?? 0) + 1}`,
+                        durationSec: 5,
+                        layoutVariant: project.layoutVariant,
+                        frameStyle: project.frameStyle,
+                        topText: project.topBar.text,
+                        headlineBadge: project.headline.badgeLabel,
+                        headlineTitle: project.headline.title,
+                        storyBody: project.headline.storyBody,
+                        accentColor: project.headline.badgeBg,
+                        bannerBg: project.headline.bannerBg,
+                        bannerTextColor: project.headline.textColor,
+                        sceneMediaUrl: project.mainMedia.type === 'image' ? project.mainMedia.url : null,
+                      };
+                      onChange((p) => ({
+                        ...p,
+                        sequenceEnabled: true,
+                        templateSequence: [...(p.templateSequence ?? []), item],
+                      }));
+                    }}
+                  >
+                    <Plus size={13} /> Add Current Look
+                  </button>
+
+                  <select
+                    value={selectedPresetToAppend}
+                    onChange={(e) => setSelectedPresetToAppend(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: 130,
+                      border: '1px solid #dcd0d4',
+                      borderRadius: 8,
+                      padding: '6px 8px',
+                      fontSize: 12,
+                      background: '#fff',
+                    }}
+                  >
+                    {THEME_VARIANTS.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.title} ({v.aspectRatio})
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    className="ui-btn"
+                    style={{ minHeight: 34, padding: '6px 10px', fontSize: 12 }}
+                    onClick={() => {
+                      const v = THEME_VARIANTS.find((x) => x.id === selectedPresetToAppend) ?? THEME_VARIANTS[0];
+                      const item: TemplateSequenceItem = {
+                        id: `seq-${Date.now()}`,
+                        title: v.title,
+                        durationSec: 5,
+                        layoutVariant: v.layoutVariant,
+                        frameStyle: v.frameStyle ?? 'none',
+                        topText: v.topHeadline,
+                        headlineBadge: v.badgeLabel ?? 'BREAKING NEWS',
+                        headlineTitle: v.bottomHeadline,
+                        storyBody: v.storyBody ?? project.headline.storyBody,
+                        accentColor: v.accentColor,
+                        bannerBg: v.bannerBg,
+                        bannerTextColor: v.bannerTextColor ?? '#ffffff',
+                        sceneMediaUrl: null,
+                      };
+                      onChange((p) => ({
+                        ...p,
+                        sequenceEnabled: true,
+                        templateSequence: [...(p.templateSequence ?? []), item],
+                      }));
+                    }}
+                  >
+                    <Plus size={13} /> Append Template
+                  </button>
+                </div>
+
+                {(project.templateSequence ?? []).map((sc, idx) => (
+                  <div
+                    key={sc.id}
+                    style={{
+                      background: '#faf5f7',
+                      border: '1px solid var(--border)',
+                      borderRadius: 10,
+                      padding: 9,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                      <span style={{ fontSize: 12, fontWeight: 800 }}>
+                        #{idx + 1} • {sc.title} ({sc.layoutVariant})
+                      </span>
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <select
+                          value={sc.durationSec}
+                          onChange={(e) => {
+                            const dur = parseInt(e.target.value, 10) || 5;
+                            onChange((p) => ({
+                              ...p,
+                              templateSequence: (p.templateSequence ?? []).map((it) =>
+                                it.id === sc.id ? { ...it, durationSec: dur } : it
+                              ),
+                            }));
+                          }}
+                          style={{
+                            border: '1px solid #d9ced2',
+                            borderRadius: 6,
+                            padding: '2px 6px',
+                            fontSize: 11,
+                            background: '#fff',
+                          }}
+                        >
+                          {[3, 5, 8, 10, 15, 20].map((d) => (
+                            <option key={d} value={d}>
+                              {d}s
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 26, height: 26 }}
+                          onClick={() =>
+                            onChange((p) => ({
+                              ...p,
+                              templateSequence: (p.templateSequence ?? []).filter((it) => it.id !== sc.id),
+                            }))
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={sc.headlineTitle}
+                      placeholder="Scene breaking headline..."
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onChange((p) => ({
+                          ...p,
+                          templateSequence: (p.templateSequence ?? []).map((it) =>
+                            it.id === sc.id ? { ...it, headlineTitle: val } : it
+                          ),
+                        }));
+                      }}
+                      style={{
+                        width: '100%',
+                        border: '1px solid #dcd0d4',
+                        borderRadius: 7,
+                        padding: '6px 8px',
+                        fontSize: 12.5,
+                        background: '#fff',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+
               <div className="ui-card">
                 <div className="ui-card-title">
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -3350,9 +3868,25 @@ export const EditorScreen: React.FC<Props> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  {(project.sequenceEnabled || project.introOutro?.outroEnabled) && (
+                    <button
+                      type="button"
+                      className="ui-btn primary"
+                      onClick={() =>
+                        onStartExport({
+                          durationSec: Math.ceil(getSequenceTotalSeconds(project)),
+                          fps: exportFps,
+                          quality: exportQuality,
+                          scale: exportScale,
+                        })
+                      }
+                    >
+                      <Video size={14} /> Export Full Story ({getSequenceTotalSeconds(project)}s)
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="ui-btn primary"
+                    className={`ui-btn ${project.sequenceEnabled || project.introOutro?.outroEnabled ? '' : 'primary'}`}
                     onClick={() =>
                       onStartExport({ fps: exportFps, quality: exportQuality, scale: exportScale })
                     }

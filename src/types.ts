@@ -70,6 +70,37 @@ export interface TextLayer {
   y: number;
 }
 
+export interface IntroOutroConfig {
+  introEnabled: boolean;
+  introDurationSec: number;
+  introTitle: string;
+  introSubtitle: string;
+  introMediaUrl: string | null;
+  introMediaType: 'card' | 'image' | 'video';
+  outroEnabled: boolean;
+  outroDurationSec: number;
+  outroTitle: string;
+  outroSubtitle: string;
+  outroMediaUrl: string | null;
+  outroMediaType: 'card' | 'image' | 'video';
+}
+
+export interface TemplateSequenceItem {
+  id: string;
+  title: string;
+  durationSec: number;
+  layoutVariant: LayoutVariant;
+  frameStyle: NewsProjectState['frameStyle'];
+  topText: string;
+  headlineBadge: string;
+  headlineTitle: string;
+  storyBody: string;
+  accentColor: string;
+  bannerBg: string;
+  bannerTextColor: string;
+  sceneMediaUrl: string | null;
+}
+
 export interface NewsProjectState {
   id: string;
   name: string;
@@ -226,12 +257,17 @@ export interface NewsProjectState {
     bgmName: string;
     bgmVolume: number;
     voiceOverUrl: string | null;
+    voiceOverName?: string;
     voiceOverVolume: number;
     ttsScript: string;
     ttsLang: string;
     ttsRate: number;
     ttsPitch: number;
   };
+
+  introOutro?: IntroOutroConfig;
+  templateSequence?: TemplateSequenceItem[];
+  sequenceEnabled?: boolean;
 }
 
 export interface NewsCategory {

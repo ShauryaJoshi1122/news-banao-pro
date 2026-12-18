@@ -10,6 +10,34 @@ export interface RenderMediaSources {
   logoImage: HTMLImageElement | null;
   frameImage: HTMLImageElement | null;
   stickerImage: HTMLImageElement | null;
+  introImage?: HTMLImageElement | null;
+  introVideo?: HTMLVideoElement | null;
+  outroImage?: HTMLImageElement | null;
+  outroVideo?: HTMLVideoElement | null;
+  sequenceImages?: Record<string, HTMLImageElement>;
+}
+
+export interface RenderOptions {
+  totalDurationSec?: number | null;
+  forcePhase?: 'intro' | 'outro' | null;
+}
+
+export function getSequenceTotalSeconds(project: NewsProjectState): number {
+  const io = project.introOutro;
+  const introDur = io?.introEnabled
+    ? Math.max(1, io.introDurationSec || 2.5)
+    : project.effects?.breakingIntro
+      ? 2.1
+      : 0;
+  const seq =
+    project.sequenceEnabled && project.templateSequence && project.templateSequence.length > 0
+      ? project.templateSequence
+      : null;
+  const bodyDur = seq
+    ? seq.reduce((sum, s) => sum + Math.max(2, s.durationSec || 5), 0)
+    : 12;
+  const outroDur = io?.outroEnabled ? Math.max(1, io.outroDurationSec || 3) : 0;
+  return Math.round((introDur + bodyDur + outroDur) * 10) / 10;
 }
 
 export interface RectBox {
@@ -773,17 +801,175 @@ function drawDecorativeFrame(
   ctx.restore();
 }
 
+function drawBroadcastEndCard(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  title: string,
+  subtitle: string,
+  channelName: string,
+  accentColor: string,
+  logoImage: HTMLImageElement | null,
+  mediaImg: HTMLImageElement | null | undefined,
+  mediaVid: HTMLVideoElement | null | undefined,
+  progress: number,
+  timeSec: number,
+  isOutro: boolean
+): void {
+  const alpha = progress < 0.14 ? progress / 0.14 : progress > 0.85 && !isOutro ? (1 - progress) / 0.15 : 1;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+  const readyVid = mediaVid && mediaVid.readyState >= 2 ? mediaVid : null;
+  const customSrc = readyVid || (mediaImg && mediaImg.naturalWidth > 0 ? mediaImg : null);
+  if (customSrc) {
+    drawMediaInRect(ctx, customSrc, { x: 0, y: 0, w: W, h: H }, 'cover', 'none', 'zoom-in', timeSec);
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, isOutro ? '#0f172a' : '#7f1d1d');
+    grad.addColorStop(0.52, accentColor);
+    grad.addColorStop(1, '#111827');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Animated diagonal shimmer sweep
+  const sweep = ((timeSec * 0.65) % 1.5) * W - W * 0.25;
+  const sweepGrad = ctx.createLinearGradient(sweep, 0, sweep + W * 0.22, H);
+  sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.14)');
+  sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sweepGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  if (!customSrc) {
+    const minSide = Math.min(W, H);
+    const scalePulse = isOutro ? 1 : 0.94 + 0.06 * Math.sin(timeSec * 7);
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(scalePulse, scalePulse);
+
+    if (logoImage && logoImage.naturalWidth > 0) {
+      const ls = Math.round(minSide * 0.17);
+      ctx.save();
+      drawRoundedRect(ctx, -ls / 2, -Math.round(minSide * 0.28), ls, ls, 14);
+      ctx.clip();
+      ctx.drawImage(logoImage, -ls / 2, -Math.round(minSide * 0.28), ls, ls);
+      ctx.restore();
+    }
+
+    const boxW = Math.round(Math.min(W * 0.84, 520));
+    const boxH = Math.round(minSide * 0.21);
+    ctx.fillStyle = '#facc15';
+    drawRoundedRect(ctx, -boxW / 2, -boxH / 2 + 12, boxW, boxH, 14);
+    ctx.fill();
+
+    ctx.fillStyle = '#111827';
+    ctx.font = `900 ${Math.max(22, Math.round(boxH * 0.34))}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((title || (isOutro ? 'THANKS FOR WATCHING' : 'BREAKING NEWS')).slice(0, 26), 0, -boxH * 0.04 + 12, boxW - 28);
+
+    ctx.fillStyle = '#7f1d1d';
+    ctx.font = `800 ${Math.max(13, Math.round(boxH * 0.16))}px Inter, sans-serif`;
+    ctx.fillText((subtitle || channelName).toUpperCase().slice(0, 40), 0, boxH * 0.25 + 12, boxW - 28);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.font = `800 ${Math.max(13, Math.round(minSide * 0.028))}px Inter, sans-serif`;
+    ctx.fillText(channelName.toUpperCase(), 0, boxH / 2 + 34);
+  }
+  ctx.restore();
+}
+
 export function renderNewsFrame(
   ctx: CanvasRenderingContext2D,
-  project: NewsProjectState,
+  rawProject: NewsProjectState,
   sources: RenderMediaSources,
   timeMs: number,
   selectedTarget: EditableTarget | null = null,
   showSafeGuides = false,
-  fastMode = true
+  fastMode = true,
+  options?: RenderOptions
 ): void {
-  const mainSrc =
-    project.mainMedia.type === 'video' && sources.mainVideo && sources.mainVideo.readyState >= 2
+  const timeSec = timeMs / 1000;
+  const io = rawProject.introOutro;
+  const introDur = io?.introEnabled
+    ? Math.max(1, io.introDurationSec || 2.5)
+    : rawProject.effects?.breakingIntro
+      ? 2.1
+      : 0;
+  const outroDur = io?.outroEnabled ? Math.max(1, io.outroDurationSec || 3) : 0;
+  const seqList =
+    rawProject.sequenceEnabled && rawProject.templateSequence && rawProject.templateSequence.length > 0
+      ? rawProject.templateSequence
+      : null;
+
+  // Determine multi-template active scene if sequenceEnabled
+  let project = rawProject;
+  let overrideSceneImg: HTMLImageElement | null = null;
+  let sceneFadeAlpha = 0;
+
+  if (seqList) {
+    const bodyDur = seqList.reduce((sum, s) => sum + Math.max(2, s.durationSec || 5), 0);
+    const totalCycle = introDur + bodyDur + outroDur;
+    const cycleSec = totalCycle > 0 ? timeSec % totalCycle : timeSec;
+    const bodySec = Math.max(0, cycleSec - introDur);
+
+    let acc = 0;
+    let activeItem = seqList[seqList.length - 1];
+    let itemElapsed = 0;
+    for (const item of seqList) {
+      const d = Math.max(2, item.durationSec || 5);
+      if (bodySec < acc + d) {
+        activeItem = item;
+        itemElapsed = bodySec - acc;
+        break;
+      }
+      acc += d;
+    }
+
+    if (itemElapsed < 0.25) {
+      sceneFadeAlpha = 1 - itemElapsed / 0.25;
+    }
+    if (activeItem.sceneMediaUrl && sources.sequenceImages?.[activeItem.id]) {
+      overrideSceneImg = sources.sequenceImages[activeItem.id];
+    }
+
+    project = {
+      ...rawProject,
+      layoutVariant: activeItem.layoutVariant,
+      frameStyle: activeItem.frameStyle,
+      topBar: {
+        ...rawProject.topBar,
+        text: activeItem.topText || rawProject.topBar.text,
+        bgColor: activeItem.accentColor || rawProject.topBar.bgColor,
+      },
+      headline: {
+        ...rawProject.headline,
+        badgeLabel: activeItem.headlineBadge || rawProject.headline.badgeLabel,
+        title: activeItem.headlineTitle || rawProject.headline.title,
+        storyBody: activeItem.storyBody || rawProject.headline.storyBody,
+        badgeBg: activeItem.accentColor || rawProject.headline.badgeBg,
+        bannerBg: activeItem.bannerBg || rawProject.headline.bannerBg,
+        textColor: activeItem.bannerTextColor || rawProject.headline.textColor,
+        storyBgTop: activeItem.accentColor || rawProject.headline.storyBgTop,
+        captionBg: activeItem.accentColor || rawProject.headline.captionBg,
+      },
+      ticker: {
+        ...rawProject.ticker,
+        labelBg: activeItem.accentColor || rawProject.ticker.labelBg,
+      },
+      pipMedia: {
+        ...rawProject.pipMedia,
+        borderColor: activeItem.accentColor || rawProject.pipMedia.borderColor,
+      },
+    };
+  }
+
+  const mainSrc = overrideSceneImg
+    ? overrideSceneImg
+    : project.mainMedia.type === 'video' && sources.mainVideo && sources.mainVideo.readyState >= 2
       ? sources.mainVideo
       : project.mainMedia.type === 'image' && sources.mainImage
         ? sources.mainImage
@@ -804,7 +990,6 @@ export function renderNewsFrame(
   const boxes = getCanvasLayoutBoxes(project, pipAspect);
   const { W, H, framePad } = boxes;
   const isPortrait = H > W;
-  const timeSec = timeMs / 1000;
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = fastMode ? 'medium' : 'high';
@@ -1339,37 +1524,68 @@ export function renderNewsFrame(
     ctx.restore();
   }
 
-  // 12. Breaking News Intro Flash Sting (first 2.1s when enabled)
-  if (project.effects?.breakingIntro && timeSec < 2.1) {
-    const t = timeSec / 2.1;
-    const alpha = t < 0.15 ? t / 0.15 : t > 0.78 ? (1 - t) / 0.22 : 1;
+  // 12. Multi-template transition flash + Custom Intro / Outro Cards
+  if (sceneFadeAlpha > 0.02) {
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    const introGrad = ctx.createLinearGradient(0, 0, W, H);
-    introGrad.addColorStop(0, '#7f1d1d');
-    introGrad.addColorStop(0.5, project.headline.badgeBg);
-    introGrad.addColorStop(1, '#111827');
-    ctx.fillStyle = introGrad;
+    ctx.fillStyle = `rgba(17, 19, 24, ${(sceneFadeAlpha * 0.65).toFixed(2)})`;
     ctx.fillRect(0, 0, W, H);
-
-    const scalePulse = 0.92 + 0.08 * Math.sin(timeSec * 8);
-    ctx.translate(W / 2, H / 2);
-    ctx.scale(scalePulse, scalePulse);
-
-    ctx.fillStyle = '#facc15';
-    drawRoundedRect(ctx, -220, -64, 440, 128, 14);
-    ctx.fill();
-
-    ctx.fillStyle = '#111827';
-    ctx.font = '900 44px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(project.headline.badgeLabel || 'BREAKING NEWS', 0, -10);
-
-    ctx.fillStyle = '#7f1d1d';
-    ctx.font = '800 18px Inter, sans-serif';
-    ctx.fillText(project.channel.name.toUpperCase(), 0, 34);
     ctx.restore();
+  }
+
+  const totalCycleForCards =
+    options?.totalDurationSec ??
+    (seqList
+      ? introDur + seqList.reduce((s, it) => s + Math.max(2, it.durationSec || 5), 0) + outroDur
+      : null);
+  const effectiveCycleTime =
+    totalCycleForCards && seqList ? timeSec % totalCycleForCards : timeSec;
+
+  const isIntroNow =
+    options?.forcePhase === 'intro' ||
+    (options?.forcePhase !== 'outro' && introDur > 0 && effectiveCycleTime < introDur);
+
+  const isOutroNow =
+    options?.forcePhase === 'outro' ||
+    (options?.forcePhase !== 'intro' &&
+      outroDur > 0 &&
+      totalCycleForCards !== null &&
+      effectiveCycleTime >= Math.max(introDur, totalCycleForCards - outroDur));
+
+  if (isIntroNow) {
+    const prog = options?.forcePhase === 'intro' ? 0.5 : Math.min(1, effectiveCycleTime / Math.max(0.5, introDur));
+    drawBroadcastEndCard(
+      ctx,
+      W,
+      H,
+      io?.introTitle || project.headline.badgeLabel || 'BREAKING NEWS',
+      io?.introSubtitle || 'LIVE EXCLUSIVE REPORT',
+      project.channel.name,
+      project.headline.badgeBg,
+      sources.logoImage,
+      sources.introImage,
+      sources.introVideo,
+      prog,
+      timeSec,
+      false
+    );
+  } else if (isOutroNow) {
+    const outroStart = totalCycleForCards ? Math.max(0, totalCycleForCards - outroDur) : 0;
+    const prog = options?.forcePhase === 'outro' ? 0.5 : Math.min(1, (effectiveCycleTime - outroStart) / Math.max(0.5, outroDur));
+    drawBroadcastEndCard(
+      ctx,
+      W,
+      H,
+      io?.outroTitle || 'THANKS FOR WATCHING',
+      io?.outroSubtitle || 'LIKE • SHARE • SUBSCRIBE',
+      project.channel.name,
+      project.headline.badgeBg,
+      sources.logoImage,
+      sources.outroImage,
+      sources.outroVideo,
+      prog,
+      timeSec,
+      true
+    );
   }
 
   // 13. Interactive Selection Outline (Preview ONLY, omitted during export/snapshot)

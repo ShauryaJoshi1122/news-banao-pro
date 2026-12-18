@@ -165,6 +165,8 @@ export default function App() {
   const exportTargetFpsRef = useRef<number>(30);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const outroVideoRef = useRef<HTMLVideoElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
   const voAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -174,6 +176,12 @@ export default function App() {
   const logoImageRef = useRef<HTMLImageElement | null>(null);
   const frameImageRef = useRef<HTMLImageElement | null>(null);
   const stickerImageRef = useRef<HTMLImageElement | null>(null);
+  const introImageRef = useRef<HTMLImageElement | null>(null);
+  const outroImageRef = useRef<HTMLImageElement | null>(null);
+  const sequenceImagesRef = useRef<Record<string, HTMLImageElement>>({});
+  const previewPhaseRef = useRef<'intro' | 'outro' | null>(null);
+  const previewPhaseTimerRef = useRef<number | null>(null);
+  const exportTargetSecRef = useRef<number | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const playheadMsRef = useRef<number>(0);
   const lastFrameAtRef = useRef<number>(performance.now());
@@ -491,6 +499,46 @@ export default function App() {
     }
   }, [project.watermark.imageUrl]);
 
+  useEffect(() => {
+    const io = project.introOutro;
+    if (io?.introMediaType === 'image' && io.introMediaUrl) {
+      const img = new Image();
+      img.src = io.introMediaUrl;
+      img.onload = () => {
+        introImageRef.current = img;
+      };
+    } else {
+      introImageRef.current = null;
+    }
+    if (io?.outroMediaType === 'image' && io.outroMediaUrl) {
+      const img = new Image();
+      img.src = io.outroMediaUrl;
+      img.onload = () => {
+        outroImageRef.current = img;
+      };
+    } else {
+      outroImageRef.current = null;
+    }
+  }, [
+    project.introOutro?.introMediaType,
+    project.introOutro?.introMediaUrl,
+    project.introOutro?.outroMediaType,
+    project.introOutro?.outroMediaUrl,
+  ]);
+
+  useEffect(() => {
+    const seq = project.templateSequence || [];
+    seq.forEach((item) => {
+      if (item.sceneMediaUrl && !sequenceImagesRef.current[item.id]?.src.includes(item.sceneMediaUrl)) {
+        const img = new Image();
+        img.src = item.sceneMediaUrl;
+        img.onload = () => {
+          sequenceImagesRef.current[item.id] = img;
+        };
+      }
+    });
+  }, [project.templateSequence]);
+
   // Sync main video playback rate & progress
   useEffect(() => {
     const v = mainVideoRef.current;
@@ -622,6 +670,11 @@ export default function App() {
       logoImage: logoImageRef.current,
       frameImage: frameImageRef.current,
       stickerImage: stickerImageRef.current,
+      introImage: introImageRef.current,
+      introVideo: introVideoRef.current,
+      outroImage: outroImageRef.current,
+      outroVideo: outroVideoRef.current,
+      sequenceImages: sequenceImagesRef.current,
     };
 
     const effectiveProject: NewsProjectState =
@@ -646,7 +699,11 @@ export default function App() {
       playheadMsRef.current,
       st.isExporting ? null : st.selectedTarget,
       st.isExporting ? false : st.showSafeGuides,
-      true
+      true,
+      {
+        totalDurationSec: st.isExporting ? exportTargetSecRef.current : null,
+        forcePhase: st.isExporting ? null : previewPhaseRef.current,
+      }
     );
 
     const exCanvas = exportCanvasRef.current;
@@ -728,6 +785,14 @@ export default function App() {
       voAudioRef.current.currentTime = 0;
       void voAudioRef.current.play().catch(() => {});
     }
+    if (introVideoRef.current && project.introOutro?.introMediaType === 'video') {
+      introVideoRef.current.currentTime = 0;
+      void introVideoRef.current.play().catch(() => {});
+    }
+    if (outroVideoRef.current && project.introOutro?.outroMediaType === 'video') {
+      outroVideoRef.current.currentTime = 0;
+      void outroVideoRef.current.play().catch(() => {});
+    }
     setElapsedSeconds(0);
     setIsPlaying(true);
     if (project.audio.bgmType === 'builtin-breaking' || project.audio.bgmType === 'builtin-studio') {
@@ -751,6 +816,9 @@ export default function App() {
       topBar: p.topBar ?? base.topBar,
       watermark: { ...base.watermark, ...p.watermark },
       mainMedia: { ...base.mainMedia, ...p.mainMedia },
+      introOutro: { ...base.introOutro!, ...p.introOutro },
+      templateSequence: p.templateSequence ?? [],
+      sequenceEnabled: p.sequenceEnabled ?? false,
     };
   }, []);
 
@@ -935,6 +1003,8 @@ export default function App() {
     const fps = opts?.fps ?? 24;
     exportTargetFpsRef.current = fps;
     const autoStopSec = opts?.durationSec;
+    exportTargetSecRef.current = autoStopSec ?? null;
+    previewPhaseRef.current = null;
     const scaleMode = opts?.scale ?? 'fast-720p';
     const bitrateMap = {
       compact: 2_500_000,
@@ -1169,6 +1239,32 @@ export default function App() {
         ref={pipVideoRef}
         src={project.pipMedia.type === 'video' ? project.pipMedia.url ?? undefined : undefined}
         loop
+        playsInline
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+      <video
+        ref={introVideoRef}
+        src={
+          project.introOutro?.introMediaType === 'video'
+            ? project.introOutro.introMediaUrl ?? undefined
+            : undefined
+        }
+        loop
+        muted
+        playsInline
+        crossOrigin="anonymous"
+        style={{ display: 'none' }}
+      />
+      <video
+        ref={outroVideoRef}
+        src={
+          project.introOutro?.outroMediaType === 'video'
+            ? project.introOutro.outroMediaUrl ?? undefined
+            : undefined
+        }
+        loop
+        muted
         playsInline
         crossOrigin="anonymous"
         style={{ display: 'none' }}
@@ -1487,6 +1583,23 @@ export default function App() {
           onStopCamera={handleStopCamera}
           onStartExport={(opts) => void startExport(opts)}
           onStopExport={stopExport}
+          onPreviewPhase={(phase) => {
+            if (previewPhaseTimerRef.current) clearTimeout(previewPhaseTimerRef.current);
+            previewPhaseRef.current = phase;
+            if (phase) {
+              if (phase === 'intro' && introVideoRef.current) {
+                introVideoRef.current.currentTime = 0;
+                void introVideoRef.current.play().catch(() => {});
+              }
+              if (phase === 'outro' && outroVideoRef.current) {
+                outroVideoRef.current.currentTime = 0;
+                void outroVideoRef.current.play().catch(() => {});
+              }
+              previewPhaseTimerRef.current = window.setTimeout(() => {
+                previewPhaseRef.current = null;
+              }, 3500);
+            }
+          }}
           onTakeSnapshot={handleTakeSnapshot}
           onShareExport={handleShareExport}
         />

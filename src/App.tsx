@@ -612,6 +612,8 @@ export default function App() {
   useEffect(() => {
     const mainV = mainVideoRef.current;
     const pipV = pipVideoRef.current;
+    const introV = introVideoRef.current;
+    const outroV = outroVideoRef.current;
     const bgmA = bgmAudioRef.current;
     const voA = voAudioRef.current;
 
@@ -620,11 +622,15 @@ export default function App() {
       if (project.pipMedia.enabled && project.pipMedia.type === 'video' && pipV?.src) {
         void pipV.play().catch(() => {});
       }
+      if (project.introOutro?.introMediaType === 'video' && introV?.src) void introV.play().catch(() => {});
+      if (project.introOutro?.outroMediaType === 'video' && outroV?.src) void outroV.play().catch(() => {});
       if (project.audio.bgmType === 'custom' && bgmA?.src) void bgmA.play().catch(() => {});
       if (project.audio.voiceOverUrl && voA?.src) void voA.play().catch(() => {});
     } else {
       mainV?.pause();
       if (project.pipMedia.type === 'video') pipV?.pause();
+      introV?.pause();
+      outroV?.pause();
       bgmA?.pause();
       voA?.pause();
     }
@@ -1160,7 +1166,7 @@ export default function App() {
               },
             }
           : project;
-      renderNewsFrame(ctx, effectiveProject, sources, playheadMsRef.current || 3000, null, false);
+      renderNewsFrame(ctx, effectiveProject, sources, playheadMsRef.current || 3000, null, false, false);
     }
     const link = document.createElement('a');
     link.download = `news-banno-${Date.now()}.png`;

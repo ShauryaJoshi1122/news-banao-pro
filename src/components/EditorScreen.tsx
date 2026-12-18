@@ -3409,7 +3409,7 @@ export const EditorScreen: React.FC<Props> = ({
                   </button>
                 </div>
 
-                {(project.templateSequence ?? []).map((sc, idx) => (
+                {(project.templateSequence ?? []).map((sc, idx, arr) => (
                   <div
                     key={sc.id}
                     style={{
@@ -3421,10 +3421,40 @@ export const EditorScreen: React.FC<Props> = ({
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                      <span style={{ fontSize: 12, fontWeight: 800 }}>
+                      <span style={{ fontSize: 12, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         #{idx + 1} • {sc.title} ({sc.layoutVariant})
                       </span>
-                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: 3, alignItems: 'center', flexShrink: 0 }}>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Move Up"
+                            style={{ width: 24, height: 24 }}
+                            onClick={() => {
+                              const next = [...arr];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              onChange((p) => ({ ...p, templateSequence: next }));
+                            }}
+                          >
+                            <ChevronUp size={13} />
+                          </button>
+                        )}
+                        {idx < arr.length - 1 && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Move Down"
+                            style={{ width: 24, height: 24 }}
+                            onClick={() => {
+                              const next = [...arr];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              onChange((p) => ({ ...p, templateSequence: next }));
+                            }}
+                          >
+                            <ChevronDown size={13} />
+                          </button>
+                        )}
                         <select
                           value={sc.durationSec}
                           onChange={(e) => {
@@ -3453,7 +3483,7 @@ export const EditorScreen: React.FC<Props> = ({
                         <button
                           type="button"
                           className="icon-btn"
-                          style={{ width: 26, height: 26 }}
+                          style={{ width: 24, height: 24 }}
                           onClick={() =>
                             onChange((p) => ({
                               ...p,
@@ -3485,8 +3515,47 @@ export const EditorScreen: React.FC<Props> = ({
                         padding: '6px 8px',
                         fontSize: 12.5,
                         background: '#fff',
+                        marginBottom: 6,
                       }}
                     />
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <label className="ui-pill" style={{ cursor: 'pointer', fontSize: 11, padding: '3px 9px', minHeight: 0 }}>
+                        <ImageIcon size={11} /> {sc.sceneMediaUrl ? 'Change Photo' : 'Add Scene Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const url = URL.createObjectURL(f);
+                            onChange((p) => ({
+                              ...p,
+                              templateSequence: (p.templateSequence ?? []).map((it) =>
+                                it.id === sc.id ? { ...it, sceneMediaUrl: url } : it
+                              ),
+                            }));
+                          }}
+                        />
+                      </label>
+                      {sc.sceneMediaUrl && (
+                        <button
+                          type="button"
+                          className="ui-pill"
+                          style={{ fontSize: 11, padding: '3px 9px', minHeight: 0 }}
+                          onClick={() =>
+                            onChange((p) => ({
+                              ...p,
+                              templateSequence: (p.templateSequence ?? []).map((it) =>
+                                it.id === sc.id ? { ...it, sceneMediaUrl: null } : it
+                              ),
+                            }))
+                          }
+                        >
+                          Use Main Media
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'news-banao-pro-v2';
+const CACHE_NAME = 'news-banao-pro-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -24,6 +24,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   // Never serve stale version or template feed files
   if (url.pathname.endsWith('version.json') || url.pathname.endsWith('templates-feed.json')) {

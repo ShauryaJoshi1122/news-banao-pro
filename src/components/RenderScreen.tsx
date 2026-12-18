@@ -460,7 +460,7 @@ export const RenderScreen: React.FC<Props> = ({
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <a
                   href={exportedUrl}
-                  download={`news-banao-${Date.now()}.${exportedExt}`}
+                  download={`samachar-banao-${Date.now()}.${exportedExt}`}
                   className="ui-btn primary"
                   style={{ flex: 1, textDecoration: 'none' }}
                 >

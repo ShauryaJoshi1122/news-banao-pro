@@ -81,21 +81,27 @@ export const LoginScreen: React.FC<Props> = ({ appConfig, initialNotice, onAuthe
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div
               style={{
-                width: 40,
+                width: 68,
                 height: 40,
-                borderRadius: 11,
-                background: '#7e2d40',
-                color: '#fff',
-                display: 'grid',
-                placeItems: 'center',
-                fontWeight: 900,
-                fontSize: 15,
+                borderRadius: 10,
+                background: '#040a14',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 3,
+                overflow: 'hidden',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                flexShrink: 0,
               }}
             >
-              NB
+              <img
+                src="./brand-logo.jpg"
+                alt="Samachar Banao"
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
             </div>
             <div>
-              <div style={{ fontWeight: 900, fontSize: 18 }}>News Banno Pro</div>
+              <div style={{ fontWeight: 900, fontSize: 18 }}>Samachar Banao</div>
               <div style={{ fontSize: 12, color: '#6e6367' }}>Sign in to News Studio</div>
             </div>
           </div>

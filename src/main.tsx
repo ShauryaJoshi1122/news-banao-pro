@@ -27,7 +27,7 @@ class StudioErrorBoundary extends React.Component<
         <div className="login-page">
           <div className="login-card" style={{ textAlign: 'center' }}>
             <div style={{ fontWeight: 900, fontSize: 18, color: '#881d38', marginBottom: 6 }}>
-              News Banno Pro Recovery
+              Samachar Banao Recovery
             </div>
             <p style={{ fontSize: 13, color: '#675c61', margin: '0 0 14px' }}>
               {this.state.message}

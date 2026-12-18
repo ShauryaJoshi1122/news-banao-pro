@@ -124,7 +124,28 @@ export const HomeScreen: React.FC<Props> = ({
           <Menu size={22} />
         </button>
         <div className="nb-header-title">
-          <span>News Banno Pro</span>
+          <div
+            style={{
+              width: 48,
+              height: 26,
+              borderRadius: 7,
+              background: '#040a14',
+              padding: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src="./brand-logo.jpg"
+              alt="Samachar Banao"
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
+          </div>
+          <span>Samachar Banao</span>
           <span
             className="desktop-only-flex"
             style={{
@@ -251,7 +272,14 @@ export const HomeScreen: React.FC<Props> = ({
                   <img
                     src={defaultBrandLogo}
                     alt=""
-                    style={{ width: 15, height: 15, borderRadius: 4, objectFit: 'cover' }}
+                    style={{
+                      width: 28,
+                      height: 16,
+                      borderRadius: 4,
+                      background: '#040a14',
+                      objectFit: 'contain',
+                      padding: 1,
+                    }}
                   />
                 )}
                 <span>Channel: {defaultBrandName || 'Set Logo'}</span>

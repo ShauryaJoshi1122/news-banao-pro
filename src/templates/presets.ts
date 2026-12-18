@@ -1020,15 +1020,15 @@ export function createProjectFromVariant(variant?: ThemeVariantItem): NewsProjec
     resolution: aspectToResolution(v.aspectRatio),
     updatedAt: Date.now(),
     channel: {
-      name: 'NEWS BANNO',
+      name: 'SAMACHAR BANAO',
       tagline: 'LIVE 24x7',
       location: 'NEW DELHI',
       showClock: true,
       badgeText: 'LIVE',
       badgeBg: '#111827',
       showLiveDot: true,
-      logoUrl: null,
-      logoBg: '#090d16',
+      logoUrl: './brand-logo.jpg',
+      logoBg: '#040a14',
       logoPosition: 'top-right',
     },
     topBar: {

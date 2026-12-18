@@ -1,11 +1,11 @@
-const CACHE_NAME = 'news-banao-pro-v3';
+const CACHE_NAME = 'samachar-banao-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['./', './index.html', './icon.svg', './manifest.webmanifest'])
+        cache.addAll(['./', './index.html', './icon.svg', './brand-logo.jpg', './manifest.webmanifest'])
       )
       .catch(() => {})
   );

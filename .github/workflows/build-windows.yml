@@ -26,6 +26,13 @@ jobs:
           Set-Content -Path pnpm-workspace.yaml -Value "nodeLinker: hoisted`ndangerouslyAllowAllBuilds: true"
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Generate Windows & Web Icons
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python scripts/generate_icons.py
+
       - run: pnpm run win:setup
       - run: pnpm run win:dist
 
@@ -35,7 +42,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: news-banno-pro-windows
+          name: samachar-banao-windows
           path: release/*.exe
           retention-days: 30
 
@@ -43,7 +50,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-windows
-          name: News Banno Pro — Latest Windows EXE
+          name: Samachar Banao — Latest Windows EXE
           files: release/*.exe
           prerelease: true
         env:

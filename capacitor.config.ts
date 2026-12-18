@@ -2,11 +2,11 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.newsbanao.proclone',
-  appName: 'News Banao Pro',
+  appName: 'Samachar Banao',
   webDir: 'dist',
   android: {
     allowMixedContent: true,
-    backgroundColor: '#fdf8f9',
+    backgroundColor: '#040a14',
   },
   server: {
     androidScheme: 'https',

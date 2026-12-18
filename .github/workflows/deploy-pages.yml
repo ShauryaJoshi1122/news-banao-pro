@@ -28,6 +28,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate Web & PWA Icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/generate_icons.py
       - run: pnpm build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

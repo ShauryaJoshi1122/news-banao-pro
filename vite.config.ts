@@ -11,7 +11,7 @@ function writeVersionManifest(): Plugin {
     writeBundle(options) {
       const outDir = options.dir || path.resolve(process.cwd(), 'dist');
       const versionPayload = {
-        appName: 'News Banno Pro',
+        appName: 'Samachar Banao',
         buildId: BUILD_ID,
         liveUrl: 'https://shauryajoshi1122.github.io/news-banao-pro/',
         templatesFeedUrl:

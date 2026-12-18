@@ -1,7 +1,7 @@
 {
   "appId": "com.newsbanao.proclone",
-  "productName": "News Banno Pro",
-  "copyright": "Copyright © 2026 News Banno Pro Studio",
+  "productName": "Samachar Banao",
+  "copyright": "Copyright © 2026 Samachar Banao Studio",
   "directories": {
     "output": "release"
   },
@@ -11,6 +11,7 @@
     "package.json"
   ],
   "win": {
+    "icon": "electron/icon.ico",
     "target": [
       {
         "target": "nsis",

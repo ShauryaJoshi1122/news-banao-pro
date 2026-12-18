@@ -331,8 +331,8 @@ export default function App() {
     async (channelInput: NewsProjectState['channel'], updateActiveProject = false) => {
       try {
         let persistentLogo = channelInput.logoUrl;
-        if (persistentLogo && !persistentLogo.startsWith('data:image/')) {
-          persistentLogo = (await imageSourceToDataUrl(persistentLogo, 240)) ?? null;
+        if (persistentLogo && !persistentLogo.startsWith('data:image/') && !persistentLogo.startsWith('./')) {
+          persistentLogo = (await imageSourceToDataUrl(persistentLogo, 360)) ?? null;
         }
         const toSave: NewsProjectState['channel'] = {
           ...channelInput,
@@ -360,7 +360,7 @@ export default function App() {
     const blob = new Blob([data], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `news-banno-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `samachar-banao-backup-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     showToast('Backup JSON downloaded');
   };
@@ -698,7 +698,7 @@ export default function App() {
               customText:
                 st.project.watermark.customText ||
                 st.remoteConfig.freeWatermarkText ||
-                'News Banno Free',
+                'Samachar Banao Free',
               opacity: Math.max(0.75, st.project.watermark.opacity),
             },
           }
@@ -1163,7 +1163,7 @@ export default function App() {
               watermark: {
                 ...project.watermark,
                 customText:
-                  project.watermark.customText || remoteConfig.freeWatermarkText || 'News Banno Free',
+                  project.watermark.customText || remoteConfig.freeWatermarkText || 'Samachar Banao Free',
                 opacity: Math.max(0.75, project.watermark.opacity),
               },
             }
@@ -1171,7 +1171,7 @@ export default function App() {
       renderNewsFrame(ctx, effectiveProject, sources, playheadMsRef.current || 3000, null, false, false);
     }
     const link = document.createElement('a');
-    link.download = `news-banno-${Date.now()}.png`;
+    link.download = `samachar-banao-${Date.now()}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
     showToast('Thumbnail saved');
@@ -1179,7 +1179,7 @@ export default function App() {
 
   const handleShareExport = async () => {
     if (!exportedBlob) return;
-    const file = new File([exportedBlob], `news-banno.${exportedExt}`, { type: exportedBlob.type });
+    const file = new File([exportedBlob], `samachar-banao.${exportedExt}`, { type: exportedBlob.type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({
@@ -1208,7 +1208,26 @@ export default function App() {
     return (
       <div className="app-shell" style={{ justifyContent: 'center', alignItems: 'center', padding: 24 }}>
         <div className="ui-card" style={{ textAlign: 'center', padding: 24 }}>
-          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>News Banno Pro</div>
+          <div
+            style={{
+              width: 112,
+              height: 52,
+              margin: '0 auto 10px',
+              borderRadius: 10,
+              background: '#040a14',
+              padding: 4,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <img
+              src="./brand-logo.jpg"
+              alt="Samachar Banao"
+              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
+          </div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 6 }}>Samachar Banao</div>
           <div style={{ fontSize: 13, color: '#6e6367' }}>Connecting to studio server...</div>
         </div>
       </div>
@@ -1296,9 +1315,25 @@ export default function App() {
           <aside className="desktop-sidebar">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="sidebar-brand">
-                <div className="sidebar-brand-mark">NB</div>
+                <div
+                  className="sidebar-brand-mark"
+                  style={{
+                    width: 58,
+                    height: 36,
+                    background: '#040a14',
+                    padding: 3,
+                    overflow: 'hidden',
+                    border: '1px solid rgba(56, 189, 248, 0.3)',
+                  }}
+                >
+                  <img
+                    src="./brand-logo.jpg"
+                    alt="Samachar Banao"
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.2 }}>News Banno Pro</div>
+                  <div style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.2 }}>Samachar Banao</div>
                   <div style={{ fontSize: 11, color: '#6e6367' }}>Broadcast Video Studio</div>
                 </div>
               </div>
@@ -1411,7 +1446,14 @@ export default function App() {
                   <img
                     src={brandDraft.logoUrl}
                     alt=""
-                    style={{ width: 20, height: 20, borderRadius: 5, objectFit: 'cover' }}
+                    style={{
+                      width: 32,
+                      height: 18,
+                      borderRadius: 4,
+                      background: '#040a14',
+                      objectFit: 'contain',
+                      padding: 1,
+                    }}
                   />
                 ) : (
                   <ImageIcon size={15} color="#881d38" />
@@ -1702,7 +1744,21 @@ export default function App() {
         <div className="modal-backdrop" onClick={() => setShowDrawer(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="ui-card-title">
-              <span>News Banno Pro — Studio</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <img
+                  src="./brand-logo.jpg"
+                  alt=""
+                  style={{
+                    width: 44,
+                    height: 22,
+                    borderRadius: 5,
+                    background: '#040a14',
+                    objectFit: 'contain',
+                    padding: 2,
+                  }}
+                />
+                Samachar Banao — Studio
+              </span>
               <button type="button" className="icon-btn" onClick={() => setShowDrawer(false)}>
                 <X size={18} />
               </button>
@@ -1893,7 +1949,7 @@ export default function App() {
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 14.5 }}>
-                  {brandDraft.name || 'News Banno Live'}
+                  {brandDraft.name || 'Samachar Banao'}
                 </div>
                 <div style={{ fontSize: 12, color: '#6e6367', marginBottom: 6 }}>
                   Auto-applied to every template & new bulletin

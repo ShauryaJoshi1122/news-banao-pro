@@ -1226,7 +1226,19 @@ export function renderNewsFrame(
       if (sources.logoImage && sources.logoImage.naturalWidth > 0) {
         drawRoundedRect(octx, lb.x, lb.y, lb.w, lb.h, 8);
         octx.clip();
-        octx.drawImage(sources.logoImage, lb.x, lb.y, lb.w, lb.h);
+        const pad = 4;
+        const availW = Math.max(1, lb.w - pad * 2);
+        const availH = Math.max(1, lb.h - pad * 2);
+        const scale = Math.min(availW / sources.logoImage.naturalWidth, availH / sources.logoImage.naturalHeight);
+        const dw = sources.logoImage.naturalWidth * scale;
+        const dh = sources.logoImage.naturalHeight * scale;
+        octx.drawImage(
+          sources.logoImage,
+          lb.x + (lb.w - dw) / 2,
+          lb.y + (lb.h - dh) / 2,
+          dw,
+          dh
+        );
       } else {
         octx.fillStyle = '#ffffff';
         octx.font = `900 ${Math.round(lb.w * 0.34)}px Inter, sans-serif`;

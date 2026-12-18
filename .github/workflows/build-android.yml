@@ -30,6 +30,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Generate App & Splash Icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 scripts/generate_icons.py
+
       - run: pnpm cap:sync
 
       - name: Build Debug APK
@@ -39,20 +44,24 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Copy APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk news-banno-pro-debug.apk
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk samachar-banao-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk news-banno-pro-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: news-banno-pro-apk
-          path: news-banno-pro-debug.apk
+          name: samachar-banao-apk
+          path: samachar-banao-debug.apk
           retention-days: 30
 
       - name: Upload APK to Latest Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: News Banno Pro — Latest Android APK
-          files: news-banno-pro-debug.apk
+          name: Samachar Banao — Latest Android APK
+          files: |
+            samachar-banao-debug.apk
+            news-banno-pro-debug.apk
           prerelease: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

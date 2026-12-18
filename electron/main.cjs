@@ -1,15 +1,18 @@
 const { app, BrowserWindow, session, Menu, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
 
 const isDev = !app.isPackaged && process.env.VITE_DEV_SERVER_URL;
 
 function createMainWindow() {
+  const iconPath = path.join(__dirname, 'icon.png');
   const win = new BrowserWindow({
     width: 1320,
     height: 840,
     minWidth: 960,
     minHeight: 640,
-    title: 'News Banno Pro — Desktop Studio',
+    title: 'Samachar Banao — Desktop Studio',
+    ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     backgroundColor: '#fdf8f9',
     autoHideMenuBar: false,
     webPreferences: {

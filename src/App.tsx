@@ -103,6 +103,8 @@ export default function App() {
   const [exportedUrl, setExportedUrl] = useState<string | null>(null);
   const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
   const [exportedExt, setExportedExt] = useState('webm');
+  const [exportedSizeBytes, setExportedSizeBytes] = useState(0);
+  const [renderFps, setRenderFps] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -117,13 +119,34 @@ export default function App() {
   const frameImageRef = useRef<HTMLImageElement | null>(null);
   const stickerImageRef = useRef<HTMLImageElement | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
-  const renderOriginRef = useRef<number>(performance.now());
+  const playheadMsRef = useRef<number>(0);
+  const lastFrameAtRef = useRef<number>(performance.now());
+  const exportedUrlRef = useRef<string | null>(null);
+  const renderLoopStateRef = useRef({
+    project,
+    authPlan: authUser?.plan,
+    remoteConfig,
+    isPlaying,
+    isExporting,
+    selectedTarget,
+    showSafeGuides,
+  });
+  renderLoopStateRef.current = {
+    project,
+    authPlan: authUser?.plan,
+    remoteConfig,
+    isPlaying,
+    isExporting,
+    selectedTarget,
+    showSafeGuides,
+  };
 
   const mixerRef = useRef<BroadcastAudioMixer | null>(null);
   const exporterRef = useRef<MediaRecorder | null>(null);
   const exportChunksRef = useRef<Blob[]>([]);
   const exportTimerRef = useRef<number | null>(null);
   const autoStopTimerRef = useRef<number | null>(null);
+  const exportPumpTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -494,61 +517,84 @@ export default function App() {
     project.audio.voiceOverUrl,
   ]);
 
-  // Canvas render loop while in editor
+  const renderSingleFrame = useCallback((now: number, advanceClock: boolean) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const st = renderLoopStateRef.current;
+    const dims = RESOLUTION_MAP[st.project.resolution] ?? { width: 1280, height: 720 };
+    if (canvas.width !== dims.width || canvas.height !== dims.height) {
+      canvas.width = dims.width;
+      canvas.height = dims.height;
+    }
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    if (advanceClock) {
+      const dt = Math.max(0, Math.min(100, now - lastFrameAtRef.current));
+      lastFrameAtRef.current = now;
+      if (st.isPlaying || st.isExporting) {
+        playheadMsRef.current += dt;
+      }
+    }
+
+    const sources: RenderMediaSources = {
+      mainImage: mainImageRef.current,
+      slideshowImages: slideshowImagesRef.current,
+      mainVideo: mainVideoRef.current,
+      pipImage: pipImageRef.current,
+      pipVideo: pipVideoRef.current,
+      logoImage: logoImageRef.current,
+      frameImage: frameImageRef.current,
+      stickerImage: stickerImageRef.current,
+    };
+
+    const effectiveProject: NewsProjectState =
+      st.remoteConfig?.forceWatermarkForFree && st.authPlan === 'free'
+        ? {
+            ...st.project,
+            watermark: {
+              ...st.project.watermark,
+              customText:
+                st.project.watermark.customText ||
+                st.remoteConfig.freeWatermarkText ||
+                'News Banno Free',
+              opacity: Math.max(0.75, st.project.watermark.opacity),
+            },
+          }
+        : st.project;
+
+    renderNewsFrame(
+      ctx,
+      effectiveProject,
+      sources,
+      playheadMsRef.current,
+      st.isExporting ? null : st.selectedTarget,
+      st.isExporting ? false : st.showSafeGuides
+    );
+  }, []);
+
+  // Stable canvas render loop while in editor (does NOT reset timeline on edits or pause)
   useEffect(() => {
     if (screen !== 'editor') return;
     let rafId = 0;
-    renderOriginRef.current = performance.now();
+    let frameCount = 0;
+    let fpsWindowStart = performance.now();
+    lastFrameAtRef.current = fpsWindowStart;
 
     const drawLoop = (now: number) => {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
-        if (canvas.width !== dims.width || canvas.height !== dims.height) {
-          canvas.width = dims.width;
-          canvas.height = dims.height;
-        }
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const sources: RenderMediaSources = {
-            mainImage: mainImageRef.current,
-            slideshowImages: slideshowImagesRef.current,
-            mainVideo: mainVideoRef.current,
-            pipImage: pipImageRef.current,
-            pipVideo: pipVideoRef.current,
-            logoImage: logoImageRef.current,
-            frameImage: frameImageRef.current,
-            stickerImage: stickerImageRef.current,
-          };
-          const effectiveProject: NewsProjectState =
-            remoteConfig?.forceWatermarkForFree && authUser?.plan === 'free'
-              ? {
-                  ...project,
-                  watermark: {
-                    ...project.watermark,
-                    customText:
-                      project.watermark.customText || remoteConfig.freeWatermarkText || 'News Banno Free',
-                    opacity: Math.max(0.75, project.watermark.opacity),
-                  },
-                }
-              : project;
-
-          renderNewsFrame(
-            ctx,
-            effectiveProject,
-            sources,
-            isPlaying ? now - renderOriginRef.current : 0,
-            isExporting ? null : selectedTarget,
-            isExporting ? false : showSafeGuides
-          );
-        }
+      renderSingleFrame(now, true);
+      frameCount += 1;
+      if (now - fpsWindowStart >= 1000) {
+        setRenderFps(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
+        frameCount = 0;
+        fpsWindowStart = now;
       }
       rafId = requestAnimationFrame(drawLoop);
     };
 
     rafId = requestAnimationFrame(drawLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [screen, project, authUser?.plan, remoteConfig, isPlaying, isExporting, selectedTarget, showSafeGuides]);
+  }, [screen, renderSingleFrame]);
 
   const ensureAudioConnected = useCallback(() => {
     if (!mixerRef.current) {
@@ -573,11 +619,24 @@ export default function App() {
 
   const syncStart = () => {
     ensureAudioConnected();
-    renderOriginRef.current = performance.now();
-    if (mainVideoRef.current) mainVideoRef.current.currentTime = 0;
-    if (pipVideoRef.current && project.pipMedia.type === 'video') pipVideoRef.current.currentTime = 0;
-    if (bgmAudioRef.current) bgmAudioRef.current.currentTime = 0;
-    if (voAudioRef.current) voAudioRef.current.currentTime = 0;
+    playheadMsRef.current = 0;
+    lastFrameAtRef.current = performance.now();
+    if (mainVideoRef.current) {
+      mainVideoRef.current.currentTime = 0;
+      void mainVideoRef.current.play().catch(() => {});
+    }
+    if (pipVideoRef.current && project.pipMedia.type === 'video') {
+      pipVideoRef.current.currentTime = 0;
+      void pipVideoRef.current.play().catch(() => {});
+    }
+    if (bgmAudioRef.current && project.audio.bgmType === 'custom' && project.audio.bgmUrl) {
+      bgmAudioRef.current.currentTime = 0;
+      void bgmAudioRef.current.play().catch(() => {});
+    }
+    if (voAudioRef.current && project.audio.voiceOverUrl) {
+      voAudioRef.current.currentTime = 0;
+      void voAudioRef.current.play().catch(() => {});
+    }
     setElapsedSeconds(0);
     setIsPlaying(true);
     if (project.audio.bgmType === 'builtin-breaking' || project.audio.bgmType === 'builtin-studio') {
@@ -606,6 +665,7 @@ export default function App() {
 
   const handleOpenSavedProject = useCallback(
     (p: NewsProjectState) => {
+      playheadMsRef.current = 0;
       setProject(hydrateProject(p));
       setHistoryPast([]);
       setHistoryFuture([]);
@@ -634,6 +694,7 @@ export default function App() {
       next.ticker.text = `${catSample.top} • ${catSample.bottom}`;
       next.audio.ttsScript = catSample.bottom;
     }
+    playheadMsRef.current = 0;
     setProject(next);
     setHistoryPast([]);
     setHistoryFuture([]);
@@ -752,29 +813,66 @@ export default function App() {
       clearTimeout(autoStopTimerRef.current);
       autoStopTimerRef.current = null;
     }
+    if (exportPumpTimerRef.current) {
+      clearInterval(exportPumpTimerRef.current);
+      exportPumpTimerRef.current = null;
+    }
     if (exporterRef.current && exporterRef.current.state !== 'inactive') {
+      try {
+        exporterRef.current.requestData();
+      } catch {
+        // ignore if unsupported
+      }
       exporterRef.current.stop();
     }
     setIsExporting(false);
   }, []);
 
-  const startExport = (autoStopSec?: number) => {
+  const startExport = async (opts?: {
+    durationSec?: number;
+    fps?: 24 | 30 | 60;
+    quality?: 'compact' | 'standard' | 'high';
+  }) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const mixer = ensureAudioConnected();
-    syncStart();
+    if (!canvas) {
+      showToast('Canvas preview not ready');
+      return;
+    }
 
-    const videoStream = canvas.captureStream(30);
+    const fps = opts?.fps ?? 30;
+    const autoStopSec = opts?.durationSec;
+    const bitrateMap = {
+      compact: 2_500_000,
+      standard: 5_000_000,
+      high: 8_000_000,
+    } as const;
+    const videoBitsPerSecond = bitrateMap[opts?.quality ?? 'standard'];
+
+    const mixer = ensureAudioConnected();
+    try {
+      await mixer.ensureContext().resume();
+    } catch {
+      // ignore resume errors
+    }
+    syncStart();
+    // Draw a crisp clean frame immediately without selection guides before stream capture starts
+    renderLoopStateRef.current = {
+      ...renderLoopStateRef.current,
+      isExporting: true,
+      isPlaying: true,
+    };
+    renderSingleFrame(performance.now(), false);
+
+    const videoStream = canvas.captureStream(fps);
     const mixedAudio = mixer.getMixedStream();
-    const combined = new MediaStream([
-      ...videoStream.getVideoTracks(),
-      ...(mixedAudio ? mixedAudio.getAudioTracks() : []),
-    ]);
+    const audioTracks = mixedAudio ? mixedAudio.getAudioTracks().filter((t) => t.readyState === 'live') : [];
+    const combined = new MediaStream([...videoStream.getVideoTracks(), ...audioTracks]);
 
     const mimeCandidates = [
       { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
       { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
       { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp9', ext: 'webm' },
       { mime: 'video/webm', ext: 'webm' },
     ];
     const chosen = mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || {
@@ -784,22 +882,38 @@ export default function App() {
 
     try {
       const recorder = chosen.mime
-        ? new MediaRecorder(combined, { mimeType: chosen.mime, videoBitsPerSecond: 4_500_000 })
-        : new MediaRecorder(combined);
+        ? new MediaRecorder(combined, {
+            mimeType: chosen.mime,
+            videoBitsPerSecond,
+            audioBitsPerSecond: 128_000,
+          })
+        : new MediaRecorder(combined, { videoBitsPerSecond });
 
       exportChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) exportChunksRef.current.push(ev.data);
       };
+      recorder.onerror = () => {
+        stopExport();
+        showToast('Recording error occurred');
+      };
       recorder.onstop = () => {
+        videoStream.getTracks().forEach((t) => t.stop());
+        if (exportedUrlRef.current) {
+          URL.revokeObjectURL(exportedUrlRef.current);
+          exportedUrlRef.current = null;
+        }
         const blob = new Blob(exportChunksRef.current, { type: chosen.mime || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        exportedUrlRef.current = url;
         setExportedBlob(blob);
-        setExportedUrl(URL.createObjectURL(blob));
+        setExportedUrl(url);
         setExportedExt(chosen.ext);
+        setExportedSizeBytes(blob.size);
         if (authToken) {
           void reportUserActivity(authToken, 'video_exported', `Exported ${project.name}`);
         }
-        showToast('Export ready!');
+        showToast(`Export ready (${(blob.size / (1024 * 1024)).toFixed(1)} MB)`);
       };
 
       exporterRef.current = recorder;
@@ -808,6 +922,14 @@ export default function App() {
       setExportSeconds(0);
       setExportTargetSeconds(autoStopSec ?? null);
       exportTimerRef.current = window.setInterval(() => setExportSeconds((s) => s + 1), 1000);
+      // Background frame pump ensures captureStream gets steady frames even if rAF pauses/throttles
+      const frameIntervalMs = Math.max(16, Math.round(1000 / fps));
+      exportPumpTimerRef.current = window.setInterval(() => {
+        const now = performance.now();
+        if (now - lastFrameAtRef.current >= frameIntervalMs * 0.85) {
+          renderSingleFrame(now, true);
+        }
+      }, frameIntervalMs);
       if (autoStopSec) {
         autoStopTimerRef.current = window.setTimeout(() => stopExport(), autoStopSec * 1000);
       }
@@ -819,7 +941,7 @@ export default function App() {
   const handleTakeSnapshot = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (ctx) {
       const sources: RenderMediaSources = {
         mainImage: mainImageRef.current,
@@ -831,7 +953,19 @@ export default function App() {
         frameImage: frameImageRef.current,
         stickerImage: stickerImageRef.current,
       };
-      renderNewsFrame(ctx, project, sources, 3000, null);
+      const effectiveProject: NewsProjectState =
+        remoteConfig?.forceWatermarkForFree && authUser?.plan === 'free'
+          ? {
+              ...project,
+              watermark: {
+                ...project.watermark,
+                customText:
+                  project.watermark.customText || remoteConfig.freeWatermarkText || 'News Banno Free',
+                opacity: Math.max(0.75, project.watermark.opacity),
+              },
+            }
+          : project;
+      renderNewsFrame(ctx, effectiveProject, sources, playheadMsRef.current || 3000, null, false);
     }
     const link = document.createElement('a');
     link.download = `news-banno-${Date.now()}.png`;
@@ -1157,7 +1291,12 @@ export default function App() {
           exportTargetSeconds={exportTargetSeconds}
           exportedUrl={exportedUrl}
           exportedExt={exportedExt}
-          onBack={() => setScreen('home')}
+          exportedSizeBytes={exportedSizeBytes}
+          renderFps={renderFps}
+          onBack={() => {
+            if (isExporting) stopExport();
+            setScreen('home');
+          }}
           onChange={updateProject}
           onTogglePlay={handleTogglePlay}
           onSyncStart={syncStart}
@@ -1169,7 +1308,7 @@ export default function App() {
           }}
           onStartCamera={handleStartCamera}
           onStopCamera={handleStopCamera}
-          onStartExport={startExport}
+          onStartExport={(opts) => void startExport(opts)}
           onStopExport={stopExport}
           onTakeSnapshot={handleTakeSnapshot}
           onShareExport={handleShareExport}

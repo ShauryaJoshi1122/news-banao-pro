@@ -38,6 +38,27 @@ export interface CanvasLayoutBoxes {
 
 let chromaCanvas: HTMLCanvasElement | null = null;
 let chromaCtx: CanvasRenderingContext2D | null = null;
+let chromaCacheKey = '';
+let chromaCacheCanvas: HTMLCanvasElement | null = null;
+let chromaCacheCtx: CanvasRenderingContext2D | null = null;
+
+let blurCanvas: HTMLCanvasElement | null = null;
+let blurCtx: CanvasRenderingContext2D | null = null;
+let blurImgCacheKey = '';
+let blurImgCacheCanvas: HTMLCanvasElement | null = null;
+let blurImgCacheCtx: CanvasRenderingContext2D | null = null;
+
+let cachedClockBucket = -1;
+let cachedClockStr = '';
+
+function getCachedClockText(): string {
+  const bucket = Math.floor(Date.now() / 10000);
+  if (bucket !== cachedClockBucket) {
+    cachedClockBucket = bucket;
+    cachedClockStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return cachedClockStr;
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -128,13 +149,17 @@ export function getCanvasLayoutBoxes(
   const logoY = topBar ? framePad + (topBarH - logoSize) / 2 : framePad + 12;
   const logo: RectBox = { x: logoX, y: logoY, w: logoSize, h: logoSize };
 
-  const liveBadge: RectBox | null = project.channel.badgeText.trim()
-    ? {
-        x: project.channel.logoPosition === 'top-left' ? W - framePad - 96 : framePad + 12,
-        y: topBar ? framePad + (topBarH - 28) / 2 : framePad + 12,
-        w: 84,
-        h: 28,
-      }
+  const badgeTxt = project.channel.badgeText.trim();
+  const liveBadge: RectBox | null = badgeTxt
+    ? (() => {
+        const bw = Math.max(84, Math.min(180, 38 + badgeTxt.length * 9));
+        return {
+          x: project.channel.logoPosition === 'top-left' ? W - framePad - bw - 12 : framePad + 12,
+          y: topBar ? framePad + (topBarH - 28) / 2 : framePad + 12,
+          w: bw,
+          h: 28,
+        };
+      })()
     : null;
 
   const infoWidget: RectBox | null = project.infoWidget?.enabled
@@ -313,10 +338,61 @@ function drawMediaInRect(
     const coverScale = Math.max(b.w / sw, b.h / sh);
     const cw = sw * coverScale;
     const ch = sh * coverScale;
-    ctx.save();
-    ctx.filter = `blur(20px) brightness(0.55) ${filterStr === 'none' ? '' : filterStr}`.trim();
-    ctx.drawImage(source, b.x + (b.w - cw) / 2, b.y + (b.h - ch) / 2, cw, ch);
-    ctx.restore();
+    const isStill = source instanceof HTMLImageElement;
+    const blurFilter = `blur(5px) brightness(0.55) ${filterStr === 'none' ? '' : filterStr}`.trim();
+
+    if (isStill) {
+      const key = `${source.src}|${Math.round(b.w)}|${Math.round(b.h)}|${blurFilter}`;
+      if (!blurImgCacheCanvas) {
+        blurImgCacheCanvas = document.createElement('canvas');
+        blurImgCacheCtx = blurImgCacheCanvas.getContext('2d');
+      }
+      if (blurImgCacheKey !== key && blurImgCacheCtx) {
+        blurImgCacheKey = key;
+        const bw = Math.max(96, Math.min(220, Math.round(b.w * 0.2)));
+        const bh = Math.max(64, Math.round((bw * b.h) / Math.max(1, b.w)));
+        blurImgCacheCanvas.width = bw;
+        blurImgCacheCanvas.height = bh;
+        blurImgCacheCtx.save();
+        blurImgCacheCtx.clearRect(0, 0, bw, bh);
+        blurImgCacheCtx.filter = blurFilter;
+        const sScale = Math.max(bw / sw, bh / sh);
+        const dcw = sw * sScale;
+        const dch = sh * sScale;
+        blurImgCacheCtx.drawImage(source, (bw - dcw) / 2, (bh - dch) / 2, dcw, dch);
+        blurImgCacheCtx.restore();
+      }
+      if (blurImgCacheCanvas) {
+        ctx.drawImage(blurImgCacheCanvas, b.x, b.y, b.w, b.h);
+      }
+    } else {
+      if (!blurCanvas) {
+        blurCanvas = document.createElement('canvas');
+        blurCtx = blurCanvas.getContext('2d');
+      }
+      const bw = Math.max(96, Math.min(200, Math.round(b.w * 0.18)));
+      const bh = Math.max(64, Math.round((bw * b.h) / Math.max(1, b.w)));
+      if (blurCanvas.width !== bw || blurCanvas.height !== bh) {
+        blurCanvas.width = bw;
+        blurCanvas.height = bh;
+      }
+      if (blurCtx) {
+        blurCtx.save();
+        blurCtx.clearRect(0, 0, bw, bh);
+        blurCtx.filter = blurFilter;
+        const sScale = Math.max(bw / sw, bh / sh);
+        const dcw = sw * sScale;
+        const dch = sh * sScale;
+        blurCtx.drawImage(source, (bw - dcw) / 2, (bh - dch) / 2, dcw, dch);
+        blurCtx.restore();
+        ctx.drawImage(blurCanvas, b.x, b.y, b.w, b.h);
+      } else {
+        ctx.save();
+        ctx.filter = `blur(18px) brightness(0.55) ${filterStr === 'none' ? '' : filterStr}`.trim();
+        ctx.drawImage(source, b.x + (b.w - cw) / 2, b.y + (b.h - ch) / 2, cw, ch);
+        ctx.restore();
+      }
+    }
 
     const containScale = Math.min(b.w / sw, b.h / sh) * kbScale;
     const fw = sw * containScale;
@@ -415,12 +491,37 @@ function drawChromaKeyedSource(
   targetH: number,
   chroma: ChromaKeyConfig
 ): HTMLCanvasElement {
+  const procW = Math.min(480, Math.max(140, Math.round(targetW)));
+  const procH = Math.max(90, Math.round((procW * targetH) / Math.max(1, targetW)));
+  const isStill = source instanceof HTMLImageElement;
+
+  if (isStill) {
+    const key = `${source.src}|${procW}x${procH}|${chroma.enabled}|${chroma.color}|${chroma.similarity}|${chroma.smoothness}`;
+    if (chromaCacheKey === key && chromaCacheCanvas) {
+      return chromaCacheCanvas;
+    }
+    if (!chromaCacheCanvas) {
+      chromaCacheCanvas = document.createElement('canvas');
+      chromaCacheCtx = chromaCacheCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (chromaCacheCanvas.width !== procW || chromaCacheCanvas.height !== procH) {
+      chromaCacheCanvas.width = procW;
+      chromaCacheCanvas.height = procH;
+    }
+    chromaCacheKey = key;
+    const cctx = chromaCacheCtx!;
+    cctx.clearRect(0, 0, procW, procH);
+    cctx.drawImage(source, 0, 0, procW, procH);
+    if (chroma.enabled) {
+      applyChromaKeyPixels(cctx, procW, procH, chroma);
+    }
+    return chromaCacheCanvas;
+  }
+
   if (!chromaCanvas) {
     chromaCanvas = document.createElement('canvas');
     chromaCtx = chromaCanvas.getContext('2d', { willReadFrequently: true });
   }
-  const procW = Math.min(360, Math.max(120, Math.round(targetW)));
-  const procH = Math.max(90, Math.round((procW * targetH) / Math.max(1, targetW)));
   if (chromaCanvas.width !== procW || chromaCanvas.height !== procH) {
     chromaCanvas.width = procW;
     chromaCanvas.height = procH;
@@ -430,26 +531,50 @@ function drawChromaKeyedSource(
   ctx.drawImage(source, 0, 0, procW, procH);
 
   if (chroma.enabled) {
-    const imgData = ctx.getImageData(0, 0, procW, procH);
-    const data = imgData.data;
-    const [kr, kg, kb] = hexToRgb(chroma.color);
-    const simDist = (chroma.similarity / 100) * 260;
-    const smoothDist = Math.max(4, (chroma.smoothness / 100) * 180);
-
-    for (let i = 0; i < data.length; i += 4) {
-      const dr = data[i] - kr;
-      const dg = data[i + 1] - kg;
-      const db = data[i + 2] - kb;
-      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-      if (dist < simDist) {
-        data[i + 3] = 0;
-      } else if (dist < simDist + smoothDist) {
-        data[i + 3] = Math.round(data[i + 3] * ((dist - simDist) / smoothDist));
-      }
-    }
-    ctx.putImageData(imgData, 0, 0);
+    applyChromaKeyPixels(ctx, procW, procH, chroma);
   }
   return chromaCanvas;
+}
+
+function applyChromaKeyPixels(
+  ctx: CanvasRenderingContext2D,
+  procW: number,
+  procH: number,
+  chroma: ChromaKeyConfig
+): void {
+  const imgData = ctx.getImageData(0, 0, procW, procH);
+  const data = imgData.data;
+  const [kr, kg, kb] = hexToRgb(chroma.color);
+  const simDist = (chroma.similarity / 100) * 255;
+  const smoothDist = Math.max(4, (chroma.smoothness / 100) * 175);
+  const outerDist = simDist + smoothDist;
+  const simDistSq = simDist * simDist;
+  const outerDistSq = outerDist * outerDist;
+  const spillGreen = kg > kr + 20 && kg > kb + 20;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const dr = r - kr;
+    const dg = g - kg;
+    const db = b - kb;
+    const distSq = dr * dr + dg * dg + db * db;
+    if (distSq < simDistSq) {
+      data[i + 3] = 0;
+    } else if (distSq < outerDistSq) {
+      const dist = Math.sqrt(distSq);
+      const alphaFactor = (dist - simDist) / smoothDist;
+      data[i + 3] = Math.round(data[i + 3] * alphaFactor);
+      if (spillGreen) {
+        const rbMax = r > b ? r : b;
+        if (g > rbMax) {
+          data[i + 1] = Math.round(g * alphaFactor + rbMax * (1 - alphaFactor));
+        }
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
 }
 
 function wrapTextLines(
@@ -458,29 +583,37 @@ function wrapTextLines(
   maxWidth: number,
   maxLines: number
 ): string[] {
-  const words = text.trim().split(/\s+/);
-  if (!words.length || !words[0]) return [];
+  const paragraphs = text.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paragraphs.length) return [];
   const lines: string[] = [];
-  let current = words[0];
 
-  for (let i = 1; i < words.length; i++) {
-    const test = `${current} ${words[i]}`;
-    if (ctx.measureText(test).width <= maxWidth) {
-      current = test;
-    } else {
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/);
+    let current = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = `${current} ${words[i]}`;
+      if (ctx.measureText(test).width <= maxWidth) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = words[i];
+        if (lines.length >= maxLines) break;
+      }
+    }
+    if (lines.length < maxLines) {
       lines.push(current);
-      current = words[i];
-      if (lines.length >= maxLines) break;
     }
+    if (lines.length >= maxLines) break;
   }
-  if (lines.length < maxLines) {
-    lines.push(current);
-  } else if (lines.length === maxLines) {
+
+  if (lines.length === maxLines) {
     const lastIdx = lines.length - 1;
-    while (ctx.measureText(`${lines[lastIdx]}…`).width > maxWidth && lines[lastIdx].length > 4) {
-      lines[lastIdx] = lines[lastIdx].slice(0, -1);
+    if (ctx.measureText(lines[lastIdx]).width > maxWidth) {
+      while (ctx.measureText(`${lines[lastIdx]}…`).width > maxWidth && lines[lastIdx].length > 4) {
+        lines[lastIdx] = lines[lastIdx].slice(0, -1);
+      }
+      lines[lastIdx] = `${lines[lastIdx].trim()}…`;
     }
-    if (words.length > 1) lines[lastIdx] = `${lines[lastIdx].trim()}…`;
   }
   return lines;
 }
@@ -625,6 +758,8 @@ export function renderNewsFrame(
   const isPortrait = H > W;
   const timeSec = timeMs / 1000;
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#111318';
   ctx.fillRect(0, 0, W, H);
@@ -707,9 +842,17 @@ export function renderNewsFrame(
         const keyed = drawChromaKeyedSource(pipSrc, pb.w, pb.h, project.pipMedia.chromaKey);
         ctx.drawImage(keyed, pb.x, pb.y, pb.w, pb.h);
       } else {
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 4;
         drawRoundedRect(ctx, pb.x, pb.y, pb.w, pb.h, project.pipMedia.rounded ? 16 : 4);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
         ctx.clip();
-        ctx.drawImage(pipSrc, pb.x, pb.y, pb.w, pb.h);
+        drawMediaInRect(ctx, pipSrc, pb, 'cover');
         ctx.restore();
         ctx.save();
         ctx.strokeStyle = project.pipMedia.borderColor;
@@ -830,7 +973,7 @@ export function renderNewsFrame(
 
     // Location & Live Clock pill just below Live Badge
     if (project.channel.showClock || project.channel.location.trim()) {
-      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const nowStr = getCachedClockText();
       const meta = [
         project.channel.location.trim().toUpperCase(),
         project.channel.showClock ? nowStr : '',
@@ -1017,7 +1160,7 @@ export function renderNewsFrame(
     ctx.restore();
   }
 
-  // 11. Floating Text Layers
+  // 11. Floating Text Layers (supports multi-line text)
   for (const layer of project.textLayers) {
     ctx.save();
     const scaledSize = Math.round(layer.fontSize * (Math.min(W, H) / 720));
@@ -1029,20 +1172,30 @@ export function renderNewsFrame(
 
     const lx = (layer.x / 100) * W;
     const ly = (layer.y / 100) * H;
-    const tw = ctx.measureText(layer.text).width;
+    const textLines = layer.text.split(/\r?\n/).filter((ln, idx, arr) => ln.length > 0 || arr.length === 1);
+    const lineH = scaledSize * 1.28;
+    const maxW = textLines.reduce((acc, ln) => Math.max(acc, ctx.measureText(ln).width), 0);
+    const totalH = textLines.length * lineH;
 
     if (layer.bgColor && layer.bgColor !== 'transparent') {
       const boxX =
-        layer.align === 'center' ? lx - tw / 2 - 10 : layer.align === 'right' ? lx - tw - 10 : lx - 10;
+        layer.align === 'center'
+          ? lx - maxW / 2 - 12
+          : layer.align === 'right'
+            ? lx - maxW - 12
+            : lx - 12;
       ctx.fillStyle = layer.bgColor;
-      drawRoundedRect(ctx, boxX, ly - scaledSize * 0.72, tw + 20, scaledSize * 1.44, 6);
+      drawRoundedRect(ctx, boxX, ly - totalH / 2 - 4, maxW + 24, totalH + 8, 7);
       ctx.fill();
     }
 
     ctx.fillStyle = layer.color;
-    ctx.shadowColor = 'rgba(0,0,0,0.6)';
-    ctx.shadowBlur = 4;
-    ctx.fillText(layer.text, lx, ly);
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 5;
+    const firstY = ly - ((textLines.length - 1) * lineH) / 2;
+    textLines.forEach((ln, idx) => {
+      ctx.fillText(ln, lx, firstY + idx * lineH);
+    });
     ctx.restore();
   }
 

@@ -167,6 +167,9 @@ export default function App() {
   const exportOverrideDimsRef = useRef<{ width: number; height: number } | null>(null);
   const renderStartedAtRef = useRef<number>(0);
   const exportTargetFpsRef = useRef<number>(30);
+  const nextExportFrameAtRef = useRef<number>(0);
+  const exportVideoTrackRef = useRef<(MediaStreamTrack & { requestFrame?: () => void }) | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -718,10 +721,13 @@ export default function App() {
         overrideDims: st.isExporting ? exportOverrideDimsRef.current : null,
       }
     );
+    if (st.isExporting && exportVideoTrackRef.current?.requestFrame) {
+      exportVideoTrackRef.current.requestFrame();
+    }
     return performance.now() - t0;
   }, []);
 
-  // Stable canvas render loop while in editor or render studio
+  // Stable unified render loop while in editor or render studio
   useEffect(() => {
     if (screen !== 'editor' && screen !== 'render') return;
     let rafId = 0;
@@ -729,11 +735,18 @@ export default function App() {
     let frameTimeAccum = 0;
     let fpsWindowStart = performance.now();
     lastFrameAtRef.current = fpsWindowStart;
+    nextExportFrameAtRef.current = fpsWindowStart;
 
     const drawLoop = (now: number) => {
       const st = renderLoopStateRef.current;
-      const minStepMs = st.isExporting ? Math.max(15, 1000 / exportTargetFpsRef.current - 2) : 0;
-      if (!st.isExporting || now - lastFrameAtRef.current >= minStepMs) {
+      if (st.isExporting) {
+        const stepMs = 1000 / Math.max(12, exportTargetFpsRef.current);
+        if (now >= nextExportFrameAtRef.current) {
+          nextExportFrameAtRef.current = Math.max(now + stepMs * 0.5, nextExportFrameAtRef.current + stepMs);
+          frameTimeAccum += renderSingleFrame(now, true);
+          frameCount += 1;
+        }
+      } else {
         frameTimeAccum += renderSingleFrame(now, true);
         frameCount += 1;
       }
@@ -970,6 +983,14 @@ export default function App() {
     setCameraActive(false);
   };
 
+  const releaseExportResources = useCallback(() => {
+    exportVideoTrackRef.current = null;
+    if (wakeLockRef.current) {
+      void wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, []);
+
   const stopExport = useCallback(() => {
     if (exportTimerRef.current) {
       clearInterval(exportTimerRef.current);
@@ -991,9 +1012,11 @@ export default function App() {
         // ignore if unsupported
       }
       exporterRef.current.stop();
+    } else {
+      releaseExportResources();
     }
     setIsExporting(false);
-  }, []);
+  }, [releaseExportResources]);
 
   const startExport = async (opts?: {
     durationSec?: number;
@@ -1032,6 +1055,18 @@ export default function App() {
     }
     syncStart();
 
+    // Acquire Screen Wake Lock during export so mobile CPU stays at full speed
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock?.request) {
+        wakeLockRef.current = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // wakeLock unsupported or denied
+    }
+
     // Render natively at target resolution directly onto active canvas (no double-canvas copy!)
     const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
     let targetW = dims.width;
@@ -1048,6 +1083,23 @@ export default function App() {
     exportOverrideDimsRef.current =
       targetW !== dims.width || targetH !== dims.height ? { width: targetW, height: targetH } : null;
 
+    // Prefer deterministic manual push stream captureStream(0) + requestFrame() to avoid duplicate/dropped frames
+    const probeStream = canvas.captureStream(0);
+    const probeTrack = probeStream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined;
+    const supportsManualPush = typeof probeTrack?.requestFrame === 'function';
+    let videoStream: MediaStream;
+    if (supportsManualPush && probeTrack) {
+      videoStream = probeStream;
+      exportVideoTrackRef.current = probeTrack;
+    } else {
+      probeStream.getTracks().forEach((t) => t.stop());
+      videoStream = canvas.captureStream(fps);
+      exportVideoTrackRef.current = null;
+    }
+
+    nextExportFrameAtRef.current = performance.now();
     renderLoopStateRef.current = {
       ...renderLoopStateRef.current,
       isExporting: true,
@@ -1055,30 +1107,33 @@ export default function App() {
     };
     renderSingleFrame(performance.now(), false);
 
-    const videoStream = canvas.captureStream(fps);
     const mixedAudio = includeAudio ? mixer.getMixedStream() : null;
     const audioTracks = mixedAudio ? mixedAudio.getAudioTracks().filter((t) => t.readyState === 'live') : [];
     const combined = new MediaStream([...videoStream.getVideoTracks(), ...audioTracks]);
 
-    const mimeCandidates = [
-      { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
-      { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
-      { mime: 'video/webm', ext: 'webm' },
-    ];
+    const mimeCandidates = audioTracks.length > 0
+      ? [
+          { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+          { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+          { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+          { mime: 'video/webm', ext: 'webm' },
+        ]
+      : [
+          { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
+          { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+          { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+          { mime: 'video/webm', ext: 'webm' },
+        ];
     const chosen = mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || {
       mime: '',
       ext: 'webm',
     };
 
     try {
-      const recorder = chosen.mime
-        ? new MediaRecorder(combined, {
-            mimeType: chosen.mime,
-            videoBitsPerSecond,
-            audioBitsPerSecond: 128_000,
-          })
-        : new MediaRecorder(combined, { videoBitsPerSecond });
+      const recorderOptions: MediaRecorderOptions = { videoBitsPerSecond };
+      if (chosen.mime) recorderOptions.mimeType = chosen.mime;
+      if (audioTracks.length > 0) recorderOptions.audioBitsPerSecond = 128_000;
+      const recorder = new MediaRecorder(combined, recorderOptions);
 
       exportChunksRef.current = [];
       renderStartedAtRef.current = performance.now();
@@ -1087,6 +1142,7 @@ export default function App() {
       };
       recorder.onerror = () => {
         exportOverrideDimsRef.current = null;
+        releaseExportResources();
         setIsFinalizingExport(false);
         stopExport();
         showToast('Recording error occurred');
@@ -1094,7 +1150,10 @@ export default function App() {
       recorder.onstop = () => {
         videoStream.getTracks().forEach((t) => t.stop());
         exportOverrideDimsRef.current = null;
+        releaseExportResources();
         setIsFinalizingExport(false);
+        setIsPlaying(false);
+        mixerRef.current?.stopBuiltinBgm();
         const elapsedWall = Math.max(
           1,
           Math.round((performance.now() - renderStartedAtRef.current) / 1000)
@@ -1118,16 +1177,22 @@ export default function App() {
       };
 
       exporterRef.current = recorder;
-      recorder.start(200);
+      recorder.start(250);
+      if (exportVideoTrackRef.current?.requestFrame) {
+        exportVideoTrackRef.current.requestFrame();
+      }
       setIsFinalizingExport(false);
       setIsExporting(true);
       setExportSeconds(0);
       setExportTargetSeconds(autoStopSec ?? null);
       exportTimerRef.current = window.setInterval(() => setExportSeconds((s) => s + 1), 1000);
+      // Background-tab watchdog ONLY: keeps export advancing if requestAnimationFrame pauses while tab is hidden
       const frameIntervalMs = Math.max(16, Math.round(1000 / fps));
       exportPumpTimerRef.current = window.setInterval(() => {
+        if (!document.hidden) return;
         const now = performance.now();
-        if (now - lastFrameAtRef.current >= frameIntervalMs * 0.85) {
+        if (now - lastFrameAtRef.current >= frameIntervalMs * 1.25) {
+          nextExportFrameAtRef.current = now + frameIntervalMs;
           renderSingleFrame(now, true);
         }
       }, frameIntervalMs);
@@ -1135,7 +1200,9 @@ export default function App() {
         autoStopTimerRef.current = window.setTimeout(() => stopExport(), autoStopSec * 1000);
       }
     } catch {
+      videoStream.getTracks().forEach((t) => t.stop());
       exportOverrideDimsRef.current = null;
+      releaseExportResources();
       setIsFinalizingExport(false);
       showToast('Video recording unsupported in this browser');
     }
@@ -1155,6 +1222,11 @@ export default function App() {
         logoImage: logoImageRef.current,
         frameImage: frameImageRef.current,
         stickerImage: stickerImageRef.current,
+        introImage: introImageRef.current,
+        introVideo: introVideoRef.current,
+        outroImage: outroImageRef.current,
+        outroVideo: outroVideoRef.current,
+        sequenceImages: sequenceImagesRef.current,
       };
       const effectiveProject: NewsProjectState =
         remoteConfig?.forceWatermarkForFree && authUser?.plan === 'free'
@@ -1652,7 +1724,10 @@ export default function App() {
           }}
           onTakeSnapshot={handleTakeSnapshot}
           onShareExport={handleShareExport}
-          onOpenRenderScreen={() => setScreen('render')}
+          onOpenRenderScreen={() => {
+            setIsPlaying(true);
+            setScreen('render');
+          }}
         />
       )}
 

@@ -111,6 +111,13 @@ export const RenderScreen: React.FC<Props> = ({
     }
   };
 
+  const frameBudgetMs = Math.round(1000 / fps);
+  const isOverBudget = avgFrameMs > frameBudgetMs * 0.85;
+  const estMbPerMin = quality === 'high' ? 56 : quality === 'standard' ? 34 : 19;
+  const estFileMb = selectedDuration
+    ? Math.max(0.4, (selectedDuration / 60) * estMbPerMin).toFixed(1)
+    : null;
+
   const progressPct =
     exportTargetSeconds && exportTargetSeconds > 0
       ? Math.min(100, Math.round((exportSeconds / exportTargetSeconds) * 100))
@@ -205,12 +212,14 @@ export const RenderScreen: React.FC<Props> = ({
                   minHeight: 0,
                   padding: '3px 9px',
                   fontSize: 11,
-                  background: avgFrameMs <= 12 ? '#dcfce7' : '#ffedd5',
-                  color: avgFrameMs <= 12 ? '#166534' : '#9a3412',
+                  background: !isOverBudget ? '#dcfce7' : '#ffedd5',
+                  color: !isOverBudget ? '#166534' : '#9a3412',
                   borderColor: 'transparent',
                 }}
               >
-                {avgFrameMs > 0 ? `${avgFrameMs.toFixed(1)} ms/frame` : 'Engine Ready'}
+                {avgFrameMs > 0
+                  ? `${avgFrameMs.toFixed(1)} ms/frame • ${isOverBudget ? 'Try 540p' : 'Smooth'}`
+                  : 'Engine Ready'}
               </span>
             </div>
             <span style={{ fontSize: 11.5, fontWeight: 700, color: '#675c61' }}>
@@ -413,6 +422,28 @@ export const RenderScreen: React.FC<Props> = ({
                       <option value="fast-720p">Fast HD 720p</option>
                       <option value="native">Original ({baseDims.width}×{baseDims.height})</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="ui-field" style={{ marginBottom: 10 }}>
+                  <label>Bitrate Quality {estFileMb ? `• Est. ~${estFileMb} MB` : ''}</label>
+                  <div className="ui-pill-row">
+                    {(
+                      [
+                        { id: 'compact', label: 'Compact (2.5 Mbps)' },
+                        { id: 'standard', label: 'Balanced (4.5 Mbps)' },
+                        { id: 'high', label: 'Broadcast (7.5 Mbps)' },
+                      ] as const
+                    ).map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`ui-pill ${quality === q.id ? 'active' : ''}`}
+                        onClick={() => setQuality(q.id)}
+                      >
+                        {q.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

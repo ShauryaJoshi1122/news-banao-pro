@@ -67,46 +67,76 @@ export interface CanvasLayoutBoxes {
 
 let chromaCanvas: HTMLCanvasElement | null = null;
 let chromaCtx: CanvasRenderingContext2D | null = null;
+let chromaLastSourceRef: HTMLImageElement | null = null;
 let chromaCacheKey = '';
 let chromaCacheCanvas: HTMLCanvasElement | null = null;
 let chromaCacheCtx: CanvasRenderingContext2D | null = null;
 
 let blurCanvas: HTMLCanvasElement | null = null;
 let blurCtx: CanvasRenderingContext2D | null = null;
+let blurLastSourceRef: HTMLImageElement | null = null;
 let blurImgCacheKey = '';
 let blurImgCacheCanvas: HTMLCanvasElement | null = null;
 let blurImgCacheCtx: CanvasRenderingContext2D | null = null;
 
+let studioGridCacheKey = '';
+let studioGridCacheCanvas: HTMLCanvasElement | null = null;
+let studioGridCacheCtx: CanvasRenderingContext2D | null = null;
+
+let tickerStripKey = '';
+let tickerStripPhraseW = 240;
+let tickerStripCanvas: HTMLCanvasElement | null = null;
+let tickerStripCtx: CanvasRenderingContext2D | null = null;
+
 let overlayCacheKey = '';
 let overlayCacheCanvas: HTMLCanvasElement | null = null;
 let overlayCacheCtx: CanvasRenderingContext2D | null = null;
+let lastOverlayLogoRef: HTMLImageElement | null = null;
+let lastOverlayFrameRef: HTMLImageElement | null = null;
+let lastOverlayStickerRef: HTMLImageElement | null = null;
+let lastOverlayTopBarRef: NewsProjectState['topBar'] | null = null;
+let lastOverlayChannelRef: NewsProjectState['channel'] | null = null;
+let lastOverlayHeadlineRef: NewsProjectState['headline'] | null = null;
+let lastOverlayLBandRef: NewsProjectState['lBand'] | null = null;
+let lastOverlayWatermarkRef: NewsProjectState['watermark'] | null = null;
+let lastOverlayTextLayersRef: NewsProjectState['textLayers'] | null = null;
+let lastOverlayInfoWidgetRef: NewsProjectState['infoWidget'] | null = null;
+let overlaySeqVersion = 0;
 
-function buildOverlayCacheKey(
+function isOverlayCacheValid(
   project: NewsProjectState,
   boxes: CanvasLayoutBoxes,
   sources: RenderMediaSources,
   clockText: string
-): string {
-  return JSON.stringify([
-    boxes.W,
-    boxes.H,
-    project.layoutVariant,
-    project.frameStyle,
-    project.frameOverlayUrl,
-    sources.logoImage?.naturalWidth || 0,
-    sources.frameImage?.naturalWidth || 0,
-    sources.stickerImage?.naturalWidth || 0,
-    project.topBar,
-    project.channel,
-    clockText,
-    project.headline,
-    project.lBand,
-    project.watermark,
-    project.textLayers,
-    project.infoWidget,
-    boxes.pipMedia,
-    boxes.mainMedia,
-  ]);
+): boolean {
+  const scalarKey = `${boxes.W}x${boxes.H}|${project.layoutVariant}|${project.frameStyle}|${clockText}|${boxes.pipMedia?.x ?? -1},${boxes.pipMedia?.w ?? -1}|${boxes.mainMedia?.x ?? -1},${boxes.mainMedia?.w ?? -1}|${boxes.storyPanel?.x ?? -1},${boxes.storyPanel?.w ?? -1}|${overlaySeqVersion}`;
+  if (
+    overlayCacheKey === scalarKey &&
+    lastOverlayLogoRef === sources.logoImage &&
+    lastOverlayFrameRef === sources.frameImage &&
+    lastOverlayStickerRef === sources.stickerImage &&
+    lastOverlayTopBarRef === project.topBar &&
+    lastOverlayChannelRef === project.channel &&
+    lastOverlayHeadlineRef === project.headline &&
+    lastOverlayLBandRef === project.lBand &&
+    lastOverlayWatermarkRef === project.watermark &&
+    lastOverlayTextLayersRef === project.textLayers &&
+    lastOverlayInfoWidgetRef === project.infoWidget
+  ) {
+    return true;
+  }
+  overlayCacheKey = scalarKey;
+  lastOverlayLogoRef = sources.logoImage;
+  lastOverlayFrameRef = sources.frameImage;
+  lastOverlayStickerRef = sources.stickerImage;
+  lastOverlayTopBarRef = project.topBar;
+  lastOverlayChannelRef = project.channel;
+  lastOverlayHeadlineRef = project.headline;
+  lastOverlayLBandRef = project.lBand;
+  lastOverlayWatermarkRef = project.watermark;
+  lastOverlayTextLayersRef = project.textLayers;
+  lastOverlayInfoWidgetRef = project.infoWidget;
+  return false;
 }
 
 let cachedClockBucket = -1;
@@ -404,12 +434,13 @@ function drawMediaInRect(
     const blurFilter = `blur(5px) brightness(0.55) ${filterStr === 'none' ? '' : filterStr}`.trim();
 
     if (isStill) {
-      const key = `${source.src}|${Math.round(b.w)}|${Math.round(b.h)}|${blurFilter}`;
+      const key = `${Math.round(b.w)}|${Math.round(b.h)}|${blurFilter}`;
       if (!blurImgCacheCanvas) {
         blurImgCacheCanvas = document.createElement('canvas');
         blurImgCacheCtx = blurImgCacheCanvas.getContext('2d');
       }
-      if (blurImgCacheKey !== key && blurImgCacheCtx) {
+      if ((blurLastSourceRef !== source || blurImgCacheKey !== key) && blurImgCacheCtx) {
+        blurLastSourceRef = source;
         blurImgCacheKey = key;
         const bw = Math.max(96, Math.min(220, Math.round(b.w * 0.2)));
         const bh = Math.max(64, Math.round((bw * b.h) / Math.max(1, b.w)));
@@ -492,28 +523,43 @@ function drawEmptyMediaPlaceholder(
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
 
-    const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
-    grad.addColorStop(0, '#091124');
-    grad.addColorStop(0.55, '#132247');
-    grad.addColorStop(1, '#0b101e');
-    ctx.fillStyle = grad;
-    ctx.fillRect(b.x, b.y, b.w, b.h);
-
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
-    ctx.lineWidth = 1;
-    const step = Math.max(36, Math.round(b.w / 16));
-    const drift = (timeSec * 16) % step;
-    for (let x = b.x - step + drift; x < b.x + b.w + step; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, b.y);
-      ctx.lineTo(x, b.y + b.h);
-      ctx.stroke();
+    const gridW = Math.max(1, Math.round(b.w));
+    const gridH = Math.max(1, Math.round(b.h));
+    const gKey = `${gridW}x${gridH}`;
+    if (!studioGridCacheCanvas) {
+      studioGridCacheCanvas = document.createElement('canvas');
+      studioGridCacheCtx = studioGridCacheCanvas.getContext('2d');
     }
-    for (let y = b.y; y < b.y + b.h; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(b.x, y);
-      ctx.lineTo(b.x + b.w, y);
-      ctx.stroke();
+    if (studioGridCacheKey !== gKey && studioGridCacheCtx) {
+      studioGridCacheKey = gKey;
+      studioGridCacheCanvas.width = gridW;
+      studioGridCacheCanvas.height = gridH;
+      const gctx = studioGridCacheCtx;
+      const grad = gctx.createLinearGradient(0, 0, gridW, gridH);
+      grad.addColorStop(0, '#091124');
+      grad.addColorStop(0.55, '#132247');
+      grad.addColorStop(1, '#0b101e');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, gridW, gridH);
+
+      gctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+      gctx.lineWidth = 1;
+      const step = Math.max(36, Math.round(gridW / 16));
+      for (let x = 0; x < gridW; x += step) {
+        gctx.beginPath();
+        gctx.moveTo(x, 0);
+        gctx.lineTo(x, gridH);
+        gctx.stroke();
+      }
+      for (let y = 0; y < gridH; y += step) {
+        gctx.beginPath();
+        gctx.moveTo(0, y);
+        gctx.lineTo(gridW, y);
+        gctx.stroke();
+      }
+    }
+    if (studioGridCacheCanvas) {
+      ctx.drawImage(studioGridCacheCanvas, b.x, b.y, b.w, b.h);
     }
 
     const cx = b.x + b.w * 0.5;
@@ -551,15 +597,17 @@ function drawChromaKeyedSource(
   source: HTMLImageElement | HTMLVideoElement,
   targetW: number,
   targetH: number,
-  chroma: ChromaKeyConfig
+  chroma: ChromaKeyConfig,
+  fastMode = true
 ): HTMLCanvasElement {
-  const procW = Math.min(480, Math.max(140, Math.round(targetW)));
+  const maxProc = fastMode ? 360 : 480;
+  const procW = Math.min(maxProc, Math.max(140, Math.round(targetW)));
   const procH = Math.max(90, Math.round((procW * targetH) / Math.max(1, targetW)));
   const isStill = source instanceof HTMLImageElement;
 
   if (isStill) {
-    const key = `${source.src}|${procW}x${procH}|${chroma.enabled}|${chroma.color}|${chroma.similarity}|${chroma.smoothness}`;
-    if (chromaCacheKey === key && chromaCacheCanvas) {
+    const key = `${procW}x${procH}|${chroma.enabled}|${chroma.color}|${chroma.similarity}|${chroma.smoothness}`;
+    if (chromaLastSourceRef === source && chromaCacheKey === key && chromaCacheCanvas) {
       return chromaCacheCanvas;
     }
     if (!chromaCacheCanvas) {
@@ -570,6 +618,7 @@ function drawChromaKeyedSource(
       chromaCacheCanvas.width = procW;
       chromaCacheCanvas.height = procH;
     }
+    chromaLastSourceRef = source;
     chromaCacheKey = key;
     const cctx = chromaCacheCtx!;
     cctx.clearRect(0, 0, procW, procH);
@@ -614,6 +663,7 @@ function applyChromaKeyPixels(
   const outerDistSq = outerDist * outerDist;
   const spillGreen = kg > kr + 20 && kg > kb + 20;
 
+  const invSmooth = 1 / smoothDist;
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
@@ -626,12 +676,12 @@ function applyChromaKeyPixels(
       data[i + 3] = 0;
     } else if (distSq < outerDistSq) {
       const dist = Math.sqrt(distSq);
-      const alphaFactor = (dist - simDist) / smoothDist;
-      data[i + 3] = Math.round(data[i + 3] * alphaFactor);
+      const alphaFactor = (dist - simDist) * invSmooth;
+      data[i + 3] = (data[i + 3] * alphaFactor) | 0;
       if (spillGreen) {
         const rbMax = r > b ? r : b;
         if (g > rbMax) {
-          data[i + 1] = Math.round(g * alphaFactor + rbMax * (1 - alphaFactor));
+          data[i + 1] = (g * alphaFactor + rbMax * (1 - alphaFactor)) | 0;
         }
       }
     }
@@ -886,10 +936,16 @@ function drawBroadcastEndCard(
 
     if (logoImage && logoImage.naturalWidth > 0) {
       const ls = Math.round(minSide * 0.17);
+      const lw = Math.round(ls * 1.45);
       ctx.save();
-      drawRoundedRect(ctx, -ls / 2, -Math.round(minSide * 0.28), ls, ls, 14);
+      ctx.fillStyle = '#040a14';
+      drawRoundedRect(ctx, -lw / 2, -Math.round(minSide * 0.28), lw, ls, 14);
+      ctx.fill();
       ctx.clip();
-      ctx.drawImage(logoImage, -ls / 2, -Math.round(minSide * 0.28), ls, ls);
+      const s = Math.min((lw - 10) / logoImage.naturalWidth, (ls - 8) / logoImage.naturalHeight);
+      const dw = logoImage.naturalWidth * s;
+      const dh = logoImage.naturalHeight * s;
+      ctx.drawImage(logoImage, -dw / 2, -Math.round(minSide * 0.28) + (ls - dh) / 2, dw, dh);
       ctx.restore();
     }
 
@@ -1084,12 +1140,7 @@ export function renderNewsFrame(
     }
   }
 
-  // 2. Story Panel Box
-  if (boxes.storyPanel) {
-    drawStoryPanel(ctx, boxes.storyPanel, project);
-  }
-
-  // 3. Split / Dual / Reporter / Floating PiP Media
+  // 2. Split / Dual / Reporter / Floating PiP Media
   if (boxes.pipMedia && project.pipMedia.enabled) {
     const pb = boxes.pipMedia;
     const isSplitMode =
@@ -1106,7 +1157,7 @@ export function renderNewsFrame(
     } else if (pipSrc) {
       ctx.save();
       if (project.pipMedia.chromaKey.enabled) {
-        const keyed = drawChromaKeyedSource(pipSrc, pb.w, pb.h, project.pipMedia.chromaKey);
+        const keyed = drawChromaKeyedSource(pipSrc, pb.w, pb.h, project.pipMedia.chromaKey, fastMode);
         ctx.drawImage(keyed, pb.x, pb.y, pb.w, pb.h);
       } else {
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -1130,9 +1181,11 @@ export function renderNewsFrame(
     }
   }
 
-  // 4-11 Static Overlay Composite Cache (Reduces per-frame Canvas2D work by ~4x)
+  // 3-11 Static Overlay Composite Cache (Includes Story Panel + Broadcast Overlays)
   const clockStr = getCachedClockText();
-  const oKey = buildOverlayCacheKey(project, boxes, sources, clockStr);
+  if (seqList) {
+    overlaySeqVersion = (overlaySeqVersion + 1) & 0x7fffffff;
+  }
   if (!overlayCacheCanvas) {
     overlayCacheCanvas = document.createElement('canvas');
     overlayCacheCtx = overlayCacheCanvas.getContext('2d');
@@ -1143,10 +1196,15 @@ export function renderNewsFrame(
     overlayCacheKey = '';
   }
 
-  if (overlayCacheKey !== oKey && overlayCacheCtx) {
-    overlayCacheKey = oKey;
+  const cacheHit = !seqList && isOverlayCacheValid(project, boxes, sources, clockStr);
+  if (!cacheHit && overlayCacheCtx) {
     const octx = overlayCacheCtx;
     octx.clearRect(0, 0, W, H);
+
+    // 2. Story Panel Box (Cached statically)
+    if (boxes.storyPanel) {
+      drawStoryPanel(octx, boxes.storyPanel, project);
+    }
 
     // 4. Dual Captions / Reporter Name Strip
     if (boxes.dualCaptions && boxes.pipMedia && boxes.mainMedia) {
@@ -1548,9 +1606,35 @@ export function renderNewsFrame(
     ctx.restore();
   }
 
-  // 8. Scrolling Bottom Ticker
+  // 8. Scrolling Bottom Ticker (Offscreen Strip Blit — eliminates per-frame glyph shaping)
   if (boxes.ticker) {
     const tb = boxes.ticker;
+    const labelTxt = project.ticker.labelText.trim().toUpperCase();
+    const tickFont = Math.round(tb.h * 0.46);
+    const sep = `   ${project.ticker.separator || '●'}   `;
+    const phrase = `${project.ticker.text.trim() || 'LIVE NEWS UPDATES'}${sep}`;
+
+    const stripKey = `${Math.round(tb.h)}|${project.ticker.bgColor}|${project.ticker.textColor}|${project.headline.fontFamily}|${phrase}`;
+    if (!tickerStripCanvas) {
+      tickerStripCanvas = document.createElement('canvas');
+      tickerStripCtx = tickerStripCanvas.getContext('2d');
+    }
+    if (tickerStripKey !== stripKey && tickerStripCtx) {
+      tickerStripKey = stripKey;
+      tickerStripCtx.font = `700 ${tickFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      tickerStripPhraseW = Math.max(200, Math.ceil(measureCached(tickerStripCtx, phrase)));
+      const sw = tickerStripPhraseW;
+      const sh = Math.max(1, Math.round(tb.h));
+      tickerStripCanvas.width = sw;
+      tickerStripCanvas.height = sh;
+      tickerStripCtx.clearRect(0, 0, sw, sh);
+      tickerStripCtx.font = `700 ${tickFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      tickerStripCtx.fillStyle = project.ticker.textColor;
+      tickerStripCtx.textAlign = 'left';
+      tickerStripCtx.textBaseline = 'middle';
+      tickerStripCtx.fillText(phrase, 0, sh / 2);
+    }
+
     ctx.save();
     ctx.fillStyle = project.ticker.bgColor;
     ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
@@ -1558,36 +1642,32 @@ export function renderNewsFrame(
     ctx.fillRect(tb.x, tb.y, tb.w, 1.5);
 
     let labelW = 0;
-    const labelTxt = project.ticker.labelText.trim().toUpperCase();
-    const tickFont = Math.round(tb.h * 0.46);
     if (labelTxt) {
       ctx.font = `900 ${Math.round(tickFont * 0.9)}px Inter, sans-serif`;
       labelW = measureCached(ctx, labelTxt) + 24;
-      ctx.fillStyle = project.ticker.labelBg;
-      ctx.fillRect(tb.x, tb.y, labelW, tb.h);
-      ctx.fillStyle = project.ticker.labelTextColor;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(labelTxt, tb.x + labelW / 2, tb.y + tb.h / 2);
     }
 
+    ctx.save();
     ctx.beginPath();
     ctx.rect(tb.x + labelW, tb.y, tb.w - labelW, tb.h);
     ctx.clip();
 
-    const sep = `   ${project.ticker.separator || '●'}   `;
-    const phrase = `${project.ticker.text.trim() || 'LIVE NEWS UPDATES'}${sep}`;
-    ctx.font = `700 ${tickFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
-    const phraseW = Math.max(200, measureCached(ctx, phrase));
-    const offset = (timeSec * project.ticker.speed) % phraseW;
-    ctx.fillStyle = project.ticker.textColor;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-
+    const offset = (timeSec * project.ticker.speed) % tickerStripPhraseW;
     let drawX = tb.x + labelW - offset;
-    while (drawX < tb.x + tb.w + phraseW) {
-      ctx.fillText(phrase, drawX, tb.y + tb.h / 2);
-      drawX += phraseW;
+    while (drawX < tb.x + tb.w) {
+      ctx.drawImage(tickerStripCanvas, drawX, tb.y);
+      drawX += tickerStripPhraseW;
+    }
+    ctx.restore();
+
+    if (labelTxt) {
+      ctx.fillStyle = project.ticker.labelBg;
+      ctx.fillRect(tb.x, tb.y, labelW, tb.h);
+      ctx.fillStyle = project.ticker.labelTextColor;
+      ctx.font = `900 ${Math.round(tickFont * 0.9)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelTxt, tb.x + labelW / 2, tb.y + tb.h / 2);
     }
     ctx.restore();
   }

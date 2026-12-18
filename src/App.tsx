@@ -1187,9 +1187,25 @@ export default function App() {
                   remoteConfig?.announcementEnabled ? remoteConfig.announcementText : null
                 }
                 announcementColor={remoteConfig?.announcementColor}
+                userName={authUser.name}
                 onSyncTemplates={() => void runTemplateSync(true)}
                 onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
                 onResumeProject={handleOpenSavedProject}
+                onCreateQuick={(ratio) => {
+                  playheadMsRef.current = 0;
+                  const next = applyBrandDefaults(createProjectFromVariant());
+                  const res =
+                    ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1080x1080' : '1280x720';
+                  next.resolution = res;
+                  next.aspectRatio = ratio;
+                  setProject(next);
+                  setHistoryPast([]);
+                  setHistoryFuture([]);
+                  setSelectedTarget(null);
+                  setElapsedSeconds(0);
+                  setIsPlaying(true);
+                  setScreen('editor');
+                }}
                 onToggleFavourite={handleToggleFavourite}
                 onOpenTheme={(id, title) => {
                   setThemeView({ id, title });

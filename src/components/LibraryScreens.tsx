@@ -45,36 +45,75 @@ export const ProjectsScreen: React.FC<{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 10,
+                gap: 11,
                 marginBottom: 0,
               }}
             >
-              <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onOpenProject(p)}>
-                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 3 }}>
-                  {p.channel.name} • {p.name}
-                </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 11,
+                  flex: 1,
+                  minWidth: 0,
+                  cursor: 'pointer',
+                }}
+                onClick={() => onOpenProject(p)}
+              >
                 <div
                   style={{
-                    fontSize: 12,
-                    color: '#6e6367',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    marginBottom: 5,
+                    width: 46,
+                    height: 46,
+                    borderRadius: 10,
+                    background: `linear-gradient(145deg, ${p.headline.badgeBg || '#881d38'}, #181416)`,
+                    color: '#fff',
+                    display: 'grid',
+                    placeItems: 'center',
+                    fontSize: 10.5,
+                    fontWeight: 900,
+                    flexShrink: 0,
+                    border: '1px solid rgba(0,0,0,0.1)',
                   }}
                 >
-                  {p.headline.title}
+                  {p.aspectRatio}
                 </div>
-                <span className="ui-pill" style={{ padding: '2px 8px', minHeight: 0, fontSize: 10.5 }}>
-                  {p.resolution} • {p.aspectRatio}
-                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontWeight: 800,
+                      fontSize: 14,
+                      marginBottom: 2,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {p.channel.name} • {p.name}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: '#6e6367',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      marginBottom: 4,
+                    }}
+                  >
+                    {p.headline.title}
+                  </div>
+                  <span className="ui-pill" style={{ padding: '2px 8px', minHeight: 0, fontSize: 10 }}>
+                    {p.resolution}
+                  </span>
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
                 <button
                   type="button"
                   className="ui-btn"
                   title="Duplicate project"
                   onClick={() => onDuplicateProject(p)}
+                  style={{ minHeight: 34, padding: '6px 9px' }}
                 >
                   <Copy size={14} />
                 </button>
@@ -83,6 +122,7 @@ export const ProjectsScreen: React.FC<{
                   className="ui-btn"
                   title="Delete project"
                   onClick={() => onDeleteProject(p.id)}
+                  style={{ minHeight: 34, padding: '6px 9px' }}
                 >
                   <Trash2 size={14} />
                 </button>

@@ -12,6 +12,7 @@ import {
   Menu,
   MoonStar,
   Newspaper,
+  Plus,
   RefreshCw,
   Search,
   Shapes,
@@ -25,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { STOCK_SCENES } from '../templates/stockScenes';
-import { NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
+import { AspectRatio, NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
 
 const CATEGORY_VISUALS: Record<string, { bg: string; color: string; icon: React.ReactNode }> = {
   news: { bg: '#fee2e2', color: '#b91c1c', icon: <Newspaper size={18} /> },
@@ -55,9 +56,11 @@ interface Props {
   updateAvailable: boolean;
   announcementText?: string | null;
   announcementColor?: string;
+  userName?: string;
   onSyncTemplates: () => void;
   onApplyAppUpdate: () => void;
   onResumeProject: (proj: NewsProjectState) => void;
+  onCreateQuick: (ratio: '16:9' | '9:16' | '1:1') => void;
   onToggleFavourite: (id: string) => void;
   onOpenTheme: (themeId: string, title: string) => void;
   onSelectVariant: (variant: ThemeVariantItem) => void;
@@ -75,9 +78,11 @@ export const HomeScreen: React.FC<Props> = ({
   updateAvailable,
   announcementText,
   announcementColor,
+  userName,
   onSyncTemplates,
   onApplyAppUpdate,
   onResumeProject,
+  onCreateQuick,
   onToggleFavourite,
   onOpenTheme,
   onSelectVariant,
@@ -85,6 +90,7 @@ export const HomeScreen: React.FC<Props> = ({
 }) => {
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [ratioFilter, setRatioFilter] = useState<'ALL' | AspectRatio>('ALL');
 
   const q = searchQuery.trim().toLowerCase();
   const filteredCategories = q
@@ -93,15 +99,17 @@ export const HomeScreen: React.FC<Props> = ({
       ? categories
       : categories.slice(0, 8);
 
-  const filteredVariants = q
-    ? variants.filter(
-        (v) =>
-          v.title.toLowerCase().includes(q) ||
-          v.subtitle.toLowerCase().includes(q) ||
-          v.category.toLowerCase().includes(q) ||
-          v.topHeadline.toLowerCase().includes(q)
-      )
-    : variants;
+  const filteredVariants = variants.filter((v) => {
+    const matchesRatio = ratioFilter === 'ALL' || v.aspectRatio === ratioFilter;
+    if (!matchesRatio) return false;
+    if (!q) return true;
+    return (
+      v.title.toLowerCase().includes(q) ||
+      v.subtitle.toLowerCase().includes(q) ||
+      v.category.toLowerCase().includes(q) ||
+      v.topHeadline.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <>
@@ -189,20 +197,50 @@ export const HomeScreen: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Studio Quick-Launch Hero Banner */}
+        {!q && (
+          <div className="studio-hero">
+            <div style={{ position: 'relative', zIndex: 1 }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  color: '#fde68a',
+                  marginBottom: 4,
+                }}
+              >
+                <span style={{ width: 6, height: 6, borderRadius: 999, background: '#ef4444' }} />
+                Broadcast News Studio
+              </div>
+              <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25 }}>
+                {userName ? `Ready to broadcast, ${userName.split(' ')[0]}` : 'Create TV-Grade News Bulletins'}
+              </div>
+              <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.78)', marginTop: 2 }}>
+                {variants.length} live templates • Chroma key, breaking tickers & multi-track audio
+              </div>
+            </div>
+
+            <div className="studio-hero-actions">
+              <button type="button" className="hero-cta-primary" onClick={() => onCreateQuick('16:9')}>
+                <Plus size={15} /> Blank 16:9 HD
+              </button>
+              <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('9:16')}>
+                9:16 Reels
+              </button>
+              <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('1:1')}>
+                1:1 Square
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Quick Search Bar */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: '#ffffff',
-            border: '1px solid var(--border)',
-            borderRadius: 11,
-            padding: '7px 11px',
-            marginBottom: 12,
-            boxShadow: 'var(--shadow)',
-          }}
-        >
+        <div className="search-bar-pro">
           <Search size={16} color="#8f8488" />
           <input
             type="text"
@@ -214,7 +252,7 @@ export const HomeScreen: React.FC<Props> = ({
               border: 'none',
               outline: 'none',
               background: 'transparent',
-              fontSize: 13,
+              fontSize: 13.5,
               color: 'var(--text)',
             }}
           />
@@ -230,26 +268,47 @@ export const HomeScreen: React.FC<Props> = ({
           )}
         </div>
 
-        {!q && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: 11,
-              color: '#6e6367',
-              marginBottom: 10,
-              padding: '0 2px',
-            }}
-          >
-            <span>
-              {variants.length} templates • Auto-refreshes every 1h
+        {/* Format Quick Filter + Sync Info */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+            marginBottom: 12,
+          }}
+        >
+          <div className="zone-strip" style={{ flex: 1, minWidth: 200 }}>
+            {(
+              [
+                { id: 'ALL', label: 'All Formats' },
+                { id: '16:9', label: '16:9 HD' },
+                { id: '9:16', label: '9:16 Shorts' },
+                { id: '1:1', label: '1:1 Square' },
+                { id: '4:5', label: '4:5 Social' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`ui-pill ${ratioFilter === f.id ? 'active' : ''}`}
+                style={{ flexShrink: 0, fontSize: 11.5, padding: '4px 11px' }}
+                onClick={() => setRatioFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          {!q && (
+            <span style={{ fontSize: 11, color: '#6e6367', fontWeight: 600 }}>
+              1h auto-sync
               {lastSyncedAt
-                ? ` • Synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                ? ` • ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                 : ''}
             </span>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Quick Resume Last Draft on Mobile */}
         {!q && recentProject && (
@@ -354,7 +413,7 @@ export const HomeScreen: React.FC<Props> = ({
         {/* Theme Sections (Theme 53, Theme-41, Festival & Frames) */}
         {collections.map((col) => {
           const items = filteredVariants.filter((v) => v.themeId === col.id);
-          if (q && items.length === 0) return null;
+          if ((q || ratioFilter !== 'ALL') && items.length === 0) return null;
           return (
             <div key={col.id} style={{ marginBottom: 14 }}>
               <div className="section-head">

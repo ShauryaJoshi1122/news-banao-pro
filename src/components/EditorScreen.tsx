@@ -445,15 +445,16 @@ export const EditorScreen: React.FC<Props> = ({
     window.speechSynthesis.speak(utter);
   };
 
-  const dockTools: { id: EditorTool; label: string; icon: React.ReactNode }[] = [
-    { id: 'bgm', label: 'BGM', icon: <Music size={17} /> },
-    { id: 'voice', label: 'Voice', icon: <Mic size={17} /> },
-    { id: 'logo', label: 'Logo', icon: <ImageIcon size={17} /> },
-    { id: 'scroll', label: 'Scroll', icon: <MoveHorizontal size={17} /> },
-    { id: 'lband', label: 'L Band', icon: <Layers size={17} /> },
-    { id: 'sticker', label: 'Sticker', icon: <Type size={17} /> },
-    { id: 'frame', label: 'Frame', icon: <RefreshCw size={17} /> },
+  const dockTools: { id: EditorTool; label: string; title: string; icon: React.ReactNode }[] = [
+    { id: 'bgm', label: 'BGM', title: 'Background Music & FX', icon: <Music size={17} /> },
+    { id: 'voice', label: 'Voice', title: 'Anchor Voice & Teleprompter', icon: <Mic size={17} /> },
+    { id: 'logo', label: 'Logo', title: 'Channel Branding & LIVE', icon: <ImageIcon size={17} /> },
+    { id: 'scroll', label: 'Scroll', title: 'Breaking Ticker & Speed', icon: <MoveHorizontal size={17} /> },
+    { id: 'lband', label: 'L Band', title: 'Side L-Band & Points', icon: <Layers size={17} /> },
+    { id: 'sticker', label: 'Sticker', title: 'Headlines, Text & Stickers', icon: <Type size={17} /> },
+    { id: 'frame', label: 'Frame', title: 'Theme Layout, Frames & Filters', icon: <RefreshCw size={17} /> },
   ];
+  const currentToolMeta = dockTools.find((t) => t.id === activeTool);
 
   // Contextual Inspector when any canvas zone is tapped
   const renderSelectedInspector = () => {
@@ -1559,7 +1560,20 @@ export const EditorScreen: React.FC<Props> = ({
           )}
 
           {/* Quick Zone Selector Pills */}
-          <div className="zone-strip">
+          <div className="zone-strip" style={{ alignItems: 'center' }}>
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                color: '#6e6367',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                flexShrink: 0,
+                marginRight: 2,
+              }}
+            >
+              Layers:
+            </span>
             {(
               [
                 { label: 'Top Bar', target: { kind: 'top-bar' }, tool: 'sticker' as EditorTool },
@@ -1637,6 +1651,42 @@ export const EditorScreen: React.FC<Props> = ({
               </button>
             </div>
           )}
+
+          {currentToolMeta && (
+            <div className="tool-inspector-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    background: 'var(--maroon-soft)',
+                    color: 'var(--maroon)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {currentToolMeta.icon}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>
+                    {currentToolMeta.title}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                    Tap any layer on canvas to inspect or drag
+                  </div>
+                </div>
+              </div>
+              <span
+                className="ui-pill"
+                style={{ fontSize: 10, padding: '3px 8px', minHeight: 0, flexShrink: 0 }}
+              >
+                {project.aspectRatio}
+              </span>
+            </div>
+          )}
+
           {renderSelectedInspector()}
 
           {activeTool === 'sticker' && (

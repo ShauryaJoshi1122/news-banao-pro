@@ -25,8 +25,8 @@ import {
   Vote,
   X,
 } from 'lucide-react';
-import { STOCK_SCENES } from '../templates/stockScenes';
 import { AspectRatio, NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
+import { LayoutMiniPreview } from './ThemeDetailScreen';
 
 const CATEGORY_VISUALS: Record<string, { bg: string; color: string; icon: React.ReactNode }> = {
   news: { bg: '#fee2e2', color: '#b91c1c', icon: <Newspaper size={18} /> },
@@ -437,10 +437,15 @@ export const HomeScreen: React.FC<Props> = ({
                 {items.map((item) => {
                   const isFav = favourites.includes(item.id);
                   return (
-                    <div key={item.id} className="theme-card-v">
+                    <div
+                      key={item.id}
+                      className="theme-card-v"
+                      onClick={() => onSelectVariant(item)}
+                    >
                       <button
                         type="button"
                         className="fav-heart-btn"
+                        style={{ top: 10, right: 10, width: 25, height: 25 }}
                         onClick={(e) => {
                           e.stopPropagation();
                           onToggleFavourite(item.id);
@@ -448,92 +453,59 @@ export const HomeScreen: React.FC<Props> = ({
                         aria-label="Toggle favourite"
                       >
                         <Heart
-                          size={15}
+                          size={13}
                           fill={isFav ? '#ef4444' : 'transparent'}
                           color={isFav ? '#ef4444' : '#ffffff'}
                         />
                       </button>
 
-                      <div
-                        className="theme-card-v-inner"
-                        style={{
-                          background: item.previewBg,
-                          position: 'relative',
-                          overflow: 'hidden',
-                        }}
-                        onClick={() => onSelectVariant(item)}
-                      >
-                        {item.sceneKey && (
-                          <>
-                            <img
-                              src={STOCK_SCENES[item.sceneKey]}
-                              alt=""
-                              style={{
-                                position: 'absolute',
-                                inset: 0,
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
-                                opacity: 0.92,
-                              }}
-                            />
-                            <div
-                              style={{
-                                position: 'absolute',
-                                inset: 0,
-                                background:
-                                  'linear-gradient(180deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.06) 50%, rgba(0,0,0,0.58) 100%)',
-                              }}
-                            />
-                          </>
-                        )}
-                        <div
-                          style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            background: 'rgba(255,255,255,0.94)',
-                            color: '#111827',
-                            padding: '5px 6px',
-                            borderRadius: 5,
-                            fontSize: 8.5,
-                            fontWeight: 900,
-                            lineHeight: 1.25,
-                            marginRight: 24,
-                          }}
-                        >
-                          {item.topHeadline.slice(0, 40)}
-                        </div>
+                      <LayoutMiniPreview item={item} cardHeight={124} />
 
+                      <div style={{ padding: '7px 5px 3px' }}>
                         <div
                           style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            alignSelf: 'flex-start',
-                            background: 'rgba(17,24,39,0.88)',
-                            color: '#facc15',
-                            fontSize: 8,
+                            fontSize: 12,
                             fontWeight: 800,
-                            padding: '2px 6px',
-                            borderRadius: 4,
+                            color: 'var(--text)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
                           }}
                         >
-                          {item.aspectRatio} • {item.category.toUpperCase()}
+                          {item.title}
                         </div>
-
                         <div
                           style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            background: item.accentColor,
-                            color: '#ffffff',
-                            padding: '6px 7px',
-                            borderRadius: 5,
-                            fontSize: 8.5,
-                            fontWeight: 800,
-                            lineHeight: 1.25,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            marginTop: 4,
                           }}
                         >
-                          {item.bottomHeadline.slice(0, 44)}
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              color: 'var(--maroon)',
+                              background: 'var(--maroon-soft)',
+                              padding: '2px 6px',
+                              borderRadius: 999,
+                            }}
+                          >
+                            {item.aspectRatio}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              color: 'var(--muted)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {item.category}
+                          </span>
                         </div>
                       </div>
                     </div>

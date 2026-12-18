@@ -1360,9 +1360,10 @@ export const EditorScreen: React.FC<Props> = ({
                     position: 'absolute',
                     left: 10,
                     bottom: 10,
-                    border: 'none',
+                    border: '1px solid rgba(255,255,255,0.2)',
                     borderRadius: 999,
-                    background: 'rgba(20, 20, 24, 0.78)',
+                    background: 'rgba(20, 20, 24, 0.82)',
+                    backdropFilter: 'blur(4px)',
                     color: '#fff',
                     fontSize: 11,
                     fontWeight: 700,
@@ -1376,6 +1377,24 @@ export const EditorScreen: React.FC<Props> = ({
                   <Pencil size={11} /> Swap Media
                 </button>
               )}
+              <div
+                className="desktop-only-flex"
+                style={{
+                  position: 'absolute',
+                  right: 10,
+                  top: 10,
+                  borderRadius: 999,
+                  background: 'rgba(17, 13, 15, 0.72)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  color: 'rgba(255,255,255,0.88)',
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  padding: '3px 9px',
+                  pointerEvents: 'none',
+                }}
+              >
+                {RESOLUTION_MAP[project.resolution].width}×{RESOLUTION_MAP[project.resolution].height} • {project.aspectRatio}
+              </div>
           </div>
 
           <div className="transport-strip">
@@ -1403,11 +1422,12 @@ export const EditorScreen: React.FC<Props> = ({
               <button
                 type="button"
                 className={`ui-pill ${isPreviewCollapsed ? 'active' : ''}`}
-                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                style={{ padding: '4px 9px', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}
                 onClick={() => setIsPreviewCollapsed((v) => !v)}
-                title={isPreviewCollapsed ? 'Show Preview' : 'Minimize Preview while typing'}
+                title={isPreviewCollapsed ? 'Show Stage' : 'Expand Edit Space'}
               >
-                {isPreviewCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                {isPreviewCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                <span>{isPreviewCollapsed ? 'Show Stage' : 'More Space'}</span>
               </button>
               <button
                 type="button"

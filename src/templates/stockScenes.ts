@@ -23,27 +23,36 @@ export const STOCK_SCENES: Record<SceneKey, string> = {
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
       <defs>
         <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#0b1736"/><stop offset="60%" stop-color="#172c5e"/><stop offset="100%" stop-color="#080e21"/>
+          <stop offset="0%" stop-color="#060f26"/><stop offset="55%" stop-color="#152b60"/><stop offset="100%" stop-color="#070d1f"/>
         </linearGradient>
+        <radialGradient id="halo" cx="50%" cy="42%" r="45%">
+          <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+        </radialGradient>
         <linearGradient id="desk" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#b91c1c"/><stop offset="50%" stop-color="#ef4444"/><stop offset="100%" stop-color="#991b1b"/>
+          <stop offset="0%" stop-color="#7f1d1d"/><stop offset="50%" stop-color="#dc2626"/><stop offset="100%" stop-color="#7f1d1d"/>
         </linearGradient>
       </defs>
       <rect width="800" height="450" fill="url(#bg)"/>
-      <circle cx="400" cy="190" r="165" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="10 8"/>
-      <circle cx="400" cy="190" r="120" fill="none" stroke="#facc15" stroke-opacity="0.18" stroke-width="2"/>
-      <g opacity="0.16" stroke="#93c5fd" stroke-width="1">
-        <line x1="0" y1="90" x2="800" y2="90"/><line x1="0" y1="180" x2="800" y2="180"/><line x1="0" y1="270" x2="800" y2="270"/>
-        <line x1="160" y1="0" x2="160" y2="450"/><line x1="320" y1="0" x2="320" y2="450"/><line x1="480" y1="0" x2="480" y2="450"/><line x1="640" y1="0" x2="640" y2="450"/>
-      </g>
-      <!-- Anchor silhouette -->
-      <circle cx="400" cy="162" r="46" fill="#f1c29b"/>
-      <path d="M354 155 C356 112, 444 112, 446 155 C432 135, 368 135, 354 155 Z" fill="#1e1b18"/>
-      <path d="M308 360 C316 250, 355 224, 400 224 C445 224, 484 250, 492 360 Z" fill="#be123c"/>
-      <path d="M376 226 L400 288 L424 226 Z" fill="#f8fafc"/>
-      <!-- News Desk -->
-      <polygon points="150,350 650,350 710,450 90,450" fill="url(#desk)"/>
-      <rect x="240" y="370" width="320" height="12" rx="6" fill="#facc15" opacity="0.9"/>
+      <rect width="800" height="450" fill="url(#halo)"/>
+      <!-- Studio Video Wall -->
+      <rect x="40" y="55" width="160" height="95" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2"/>
+      <rect x="55" y="75" width="80" height="10" rx="4" fill="#ef4444" opacity="0.8"/>
+      <rect x="55" y="96" width="125" height="6" rx="3" fill="#94a3b8" opacity="0.5"/>
+      <rect x="55" y="112" width="105" height="6" rx="3" fill="#94a3b8" opacity="0.4"/>
+      <rect x="600" y="55" width="160" height="95" rx="8" fill="#0f172a" stroke="#facc15" stroke-opacity="0.35" stroke-width="2"/>
+      <circle cx="680" cy="102" r="28" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="6 4"/>
+      <circle cx="400" cy="190" r="175" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="10 8"/>
+      <circle cx="400" cy="190" r="126" fill="none" stroke="#facc15" stroke-opacity="0.2" stroke-width="2"/>
+      <!-- Anchor silhouette with studio suit & mic -->
+      <ellipse cx="400" cy="158" rx="44" ry="48" fill="#f1c29b"/>
+      <path d="M356 150 C358 102, 442 102, 444 150 C430 128, 370 128, 356 150 Z" fill="#181512"/>
+      <path d="M298 355 C308 242, 348 218, 400 218 C452 218, 492 242, 502 355 Z" fill="#9f1239"/>
+      <path d="M372 220 L400 296 L428 220 Z" fill="#f8fafc"/>
+      <polygon points="394,230 406,230 404,284 400,294 396,284" fill="#1e293b"/>
+      <!-- Glossy News Desk -->
+      <polygon points="130,348 670,348 730,450 70,450" fill="url(#desk)"/>
+      <polygon points="130,348 670,348 680,360 120,360" fill="#fca5a5" opacity="0.55"/>
+      <rect x="230" y="376" width="340" height="14" rx="7" fill="#facc15" opacity="0.95"/>
     </svg>
   `),
 
@@ -75,20 +84,23 @@ export const STOCK_SCENES: Record<SceneKey, string> = {
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
       <defs>
         <linearGradient id="mbg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#090d16"/><stop offset="55%" stop-color="#1c1407"/><stop offset="100%" stop-color="#051b14"/>
+          <stop offset="0%" stop-color="#060913"/><stop offset="55%" stop-color="#1e1406"/><stop offset="100%" stop-color="#041c14"/>
+        </linearGradient>
+        <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#facc15" stop-opacity="0.35"/><stop offset="100%" stop-color="#facc15" stop-opacity="0"/>
         </linearGradient>
       </defs>
       <rect width="800" height="450" fill="url(#mbg)"/>
-      <g stroke="#334155" stroke-width="1" opacity="0.4">
-        <line x1="0" y1="100" x2="800" y2="100"/><line x1="0" y1="200" x2="800" y2="200"/><line x1="0" y1="300" x2="800" y2="300"/>
+      <g stroke="#334155" stroke-width="1" opacity="0.35">
+        <line x1="0" y1="90" x2="800" y2="90"/><line x1="0" y1="180" x2="800" y2="180"/><line x1="0" y1="270" x2="800" y2="270"/><line x1="0" y1="360" x2="800" y2="360"/>
       </g>
-      <!-- Candlesticks -->
-      <rect x="80" y="260" width="22" height="70" fill="#ef4444"/><rect x="140" y="220" width="22" height="90" fill="#22c55e"/>
-      <rect x="200" y="240" width="22" height="60" fill="#22c55e"/><rect x="260" y="190" width="22" height="100" fill="#22c55e"/>
-      <rect x="320" y="210" width="22" height="60" fill="#ef4444"/><rect x="380" y="160" width="22" height="110" fill="#22c55e"/>
-      <rect x="440" y="130" width="22" height="120" fill="#22c55e"/><rect x="500" y="145" width="22" height="70" fill="#ef4444"/>
-      <rect x="560" y="95" width="22" height="130" fill="#22c55e"/><rect x="620" y="70" width="22" height="140" fill="#facc15"/>
-      <polyline points="60,330 150,250 220,260 330,190 450,150 570,110 710,55" fill="none" stroke="#facc15" stroke-width="6" stroke-linecap="round"/>
+      <polygon points="60,330 150,250 220,260 330,190 450,150 570,110 710,55 710,450 60,450" fill="url(#area)"/>
+      <rect x="80" y="260" width="22" height="70" rx="3" fill="#ef4444"/><rect x="140" y="220" width="22" height="90" rx="3" fill="#22c55e"/>
+      <rect x="200" y="240" width="22" height="60" rx="3" fill="#22c55e"/><rect x="260" y="190" width="22" height="100" rx="3" fill="#22c55e"/>
+      <rect x="320" y="210" width="22" height="60" rx="3" fill="#ef4444"/><rect x="380" y="160" width="22" height="110" rx="3" fill="#22c55e"/>
+      <rect x="440" y="130" width="22" height="120" rx="3" fill="#22c55e"/><rect x="500" y="145" width="22" height="70" rx="3" fill="#ef4444"/>
+      <rect x="560" y="95" width="22" height="130" rx="3" fill="#22c55e"/><rect x="620" y="70" width="22" height="140" rx="3" fill="#facc15"/>
+      <polyline points="60,330 150,250 220,260 330,190 450,150 570,110 710,55" fill="none" stroke="#facc15" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
       <polygon points="710,55 680,58 702,82" fill="#facc15"/>
     </svg>
   `),

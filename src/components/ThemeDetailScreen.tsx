@@ -13,7 +13,10 @@ interface Props {
   onSelectVariant: (variant: ThemeVariantItem) => void;
 }
 
-export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }) => {
+export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: number }> = ({
+  item,
+  cardHeight,
+}) => {
   const v = item.layoutVariant;
   const mainImg = item.sceneKey ? STOCK_SCENES[item.sceneKey] : null;
   const pipImg = item.pipSceneKey ? STOCK_SCENES[item.pipSceneKey] : null;
@@ -34,7 +37,12 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem }> = ({ item }
   return (
     <div
       className="layout-tile-screen"
-      style={{ background: item.previewBg, border: frameBorder }}
+      style={{
+        background: item.previewBg,
+        border: frameBorder,
+        aspectRatio: cardHeight ? undefined : item.aspectRatio === '9:16' ? '10 / 13' : '16 / 10',
+        height: cardHeight,
+      }}
     >
       {/* Top strip */}
       <div

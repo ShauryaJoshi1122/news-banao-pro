@@ -104,6 +104,7 @@ interface Props {
   onPreviewPhase?: (phase: 'intro' | 'outro' | null) => void;
   onTakeSnapshot: () => void;
   onShareExport: () => void;
+  onOpenRenderScreen: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -151,6 +152,7 @@ export const EditorScreen: React.FC<Props> = ({
   onPreviewPhase,
   onTakeSnapshot,
   onShareExport,
+  onOpenRenderScreen,
 }) => {
   const [activeTool, setActiveTool] = useState<EditorTool>('sticker');
   const [selectedPresetToAppend, setSelectedPresetToAppend] = useState<string>(
@@ -1321,9 +1323,9 @@ export const EditorScreen: React.FC<Props> = ({
           <button
             type="button"
             className="maroon-pill-btn"
-            onClick={() => setShowExportModal(true)}
+            onClick={onOpenRenderScreen}
           >
-            <Upload size={14} /> Export
+            <Upload size={14} /> Render & Export
           </button>
         </div>
       </header>

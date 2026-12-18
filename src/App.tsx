@@ -4,6 +4,7 @@ import { EditorScreen } from './components/EditorScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/LibraryScreens';
 import { LoginScreen } from './components/LoginScreen';
+import { RenderScreen } from './components/RenderScreen';
 import { ThemeDetailScreen } from './components/ThemeDetailScreen';
 import {
   AppUser,
@@ -159,9 +160,12 @@ export default function App() {
   const [exportedExt, setExportedExt] = useState('webm');
   const [exportedSizeBytes, setExportedSizeBytes] = useState(0);
   const [renderFps, setRenderFps] = useState(0);
+  const [avgFrameMs, setAvgFrameMs] = useState(0);
+  const [lastRenderTookSec, setLastRenderTookSec] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const exportCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const exportOverrideDimsRef = useRef<{ width: number; height: number } | null>(null);
+  const renderStartedAtRef = useRef<number>(0);
   const exportTargetFpsRef = useRef<number>(30);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -567,7 +571,7 @@ export default function App() {
 
   // Playback timer
   useEffect(() => {
-    if (screen !== 'editor' || !isPlaying) return;
+    if ((screen !== 'editor' && screen !== 'render') || !isPlaying) return;
     const id = window.setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [screen, isPlaying]);
@@ -597,7 +601,7 @@ export default function App() {
     const mixer = mixerRef.current;
     if (!mixer) return;
     if (
-      screen === 'editor' &&
+      (screen === 'editor' || screen === 'render') &&
       isPlaying &&
       (project.audio.bgmType === 'builtin-breaking' || project.audio.bgmType === 'builtin-studio')
     ) {
@@ -617,7 +621,7 @@ export default function App() {
     const bgmA = bgmAudioRef.current;
     const voA = voAudioRef.current;
 
-    if (screen === 'editor' && isPlaying) {
+    if ((screen === 'editor' || screen === 'render') && isPlaying) {
       if (project.mainMedia.type === 'video' && mainV?.src) void mainV.play().catch(() => {});
       if (project.pipMedia.enabled && project.pipMedia.type === 'video' && pipV?.src) {
         void pipV.play().catch(() => {});
@@ -648,16 +652,18 @@ export default function App() {
   ]);
 
   const renderSingleFrame = useCallback((now: number, advanceClock: boolean) => {
+    const t0 = performance.now();
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return 0;
     const st = renderLoopStateRef.current;
-    const dims = RESOLUTION_MAP[st.project.resolution] ?? { width: 1280, height: 720 };
+    const baseDims = RESOLUTION_MAP[st.project.resolution] ?? { width: 1280, height: 720 };
+    const dims = st.isExporting && exportOverrideDimsRef.current ? exportOverrideDimsRef.current : baseDims;
     if (canvas.width !== dims.width || canvas.height !== dims.height) {
       canvas.width = dims.width;
       canvas.height = dims.height;
     }
     const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) return;
+    if (!ctx) return 0;
 
     if (advanceClock) {
       const dt = Math.max(0, Math.min(100, now - lastFrameAtRef.current));
@@ -709,25 +715,18 @@ export default function App() {
       {
         totalDurationSec: st.isExporting ? exportTargetSecRef.current : null,
         forcePhase: st.isExporting ? null : previewPhaseRef.current,
+        overrideDims: st.isExporting ? exportOverrideDimsRef.current : null,
       }
     );
-
-    const exCanvas = exportCanvasRef.current;
-    if (st.isExporting && exCanvas) {
-      const exCtx = exCanvas.getContext('2d', { alpha: false });
-      if (exCtx) {
-        exCtx.imageSmoothingEnabled = true;
-        exCtx.imageSmoothingQuality = 'medium';
-        exCtx.drawImage(canvas, 0, 0, exCanvas.width, exCanvas.height);
-      }
-    }
+    return performance.now() - t0;
   }, []);
 
-  // Stable canvas render loop while in editor (throttled to target FPS during export to free CPU)
+  // Stable canvas render loop while in editor or render studio
   useEffect(() => {
-    if (screen !== 'editor') return;
+    if (screen !== 'editor' && screen !== 'render') return;
     let rafId = 0;
     let frameCount = 0;
+    let frameTimeAccum = 0;
     let fpsWindowStart = performance.now();
     lastFrameAtRef.current = fpsWindowStart;
 
@@ -735,12 +734,14 @@ export default function App() {
       const st = renderLoopStateRef.current;
       const minStepMs = st.isExporting ? Math.max(15, 1000 / exportTargetFpsRef.current - 2) : 0;
       if (!st.isExporting || now - lastFrameAtRef.current >= minStepMs) {
-        renderSingleFrame(now, true);
+        frameTimeAccum += renderSingleFrame(now, true);
         frameCount += 1;
       }
       if (now - fpsWindowStart >= 1000) {
         setRenderFps(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
+        setAvgFrameMs(frameCount > 0 ? frameTimeAccum / frameCount : 0);
         frameCount = 0;
+        frameTimeAccum = 0;
         fpsWindowStart = now;
       }
       rafId = requestAnimationFrame(drawLoop);
@@ -999,6 +1000,7 @@ export default function App() {
     fps?: 24 | 30 | 60;
     quality?: 'compact' | 'standard' | 'high';
     scale?: 'native' | 'fast-720p' | 'turbo-540p';
+    includeAudio?: boolean;
   }) => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -1012,6 +1014,7 @@ export default function App() {
     exportTargetSecRef.current = autoStopSec ?? null;
     previewPhaseRef.current = null;
     const scaleMode = opts?.scale ?? 'fast-720p';
+    const includeAudio = opts?.includeAudio !== false;
     const bitrateMap = {
       compact: 2_500_000,
       standard: 4_500_000,
@@ -1020,14 +1023,16 @@ export default function App() {
     const videoBitsPerSecond = bitrateMap[opts?.quality ?? 'compact'];
 
     const mixer = ensureAudioConnected();
-    try {
-      await mixer.ensureContext().resume();
-    } catch {
-      // ignore resume errors
+    if (includeAudio) {
+      try {
+        await mixer.ensureContext().resume();
+      } catch {
+        // ignore resume errors
+      }
     }
     syncStart();
 
-    // Prepare optional downscaled offscreen canvas for faster mobile/CPU encoding
+    // Render natively at target resolution directly onto active canvas (no double-canvas copy!)
     const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
     let targetW = dims.width;
     let targetH = dims.height;
@@ -1040,17 +1045,9 @@ export default function App() {
         targetH = Math.round((dims.height * ratio) / 2) * 2;
       }
     }
+    exportOverrideDimsRef.current =
+      targetW !== dims.width || targetH !== dims.height ? { width: targetW, height: targetH } : null;
 
-    if (targetW !== dims.width || targetH !== dims.height) {
-      const off = document.createElement('canvas');
-      off.width = targetW;
-      off.height = targetH;
-      exportCanvasRef.current = off;
-    } else {
-      exportCanvasRef.current = null;
-    }
-
-    // Draw a crisp clean frame immediately without selection guides before stream capture starts
     renderLoopStateRef.current = {
       ...renderLoopStateRef.current,
       isExporting: true,
@@ -1058,9 +1055,8 @@ export default function App() {
     };
     renderSingleFrame(performance.now(), false);
 
-    const captureTarget = exportCanvasRef.current ?? canvas;
-    const videoStream = captureTarget.captureStream(fps);
-    const mixedAudio = mixer.getMixedStream();
+    const videoStream = canvas.captureStream(fps);
+    const mixedAudio = includeAudio ? mixer.getMixedStream() : null;
     const audioTracks = mixedAudio ? mixedAudio.getAudioTracks().filter((t) => t.readyState === 'live') : [];
     const combined = new MediaStream([...videoStream.getVideoTracks(), ...audioTracks]);
 
@@ -1085,19 +1081,25 @@ export default function App() {
         : new MediaRecorder(combined, { videoBitsPerSecond });
 
       exportChunksRef.current = [];
+      renderStartedAtRef.current = performance.now();
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) exportChunksRef.current.push(ev.data);
       };
       recorder.onerror = () => {
-        exportCanvasRef.current = null;
+        exportOverrideDimsRef.current = null;
         setIsFinalizingExport(false);
         stopExport();
         showToast('Recording error occurred');
       };
       recorder.onstop = () => {
         videoStream.getTracks().forEach((t) => t.stop());
-        exportCanvasRef.current = null;
+        exportOverrideDimsRef.current = null;
         setIsFinalizingExport(false);
+        const elapsedWall = Math.max(
+          1,
+          Math.round((performance.now() - renderStartedAtRef.current) / 1000)
+        );
+        setLastRenderTookSec(elapsedWall);
         if (exportedUrlRef.current) {
           URL.revokeObjectURL(exportedUrlRef.current);
           exportedUrlRef.current = null;
@@ -1112,11 +1114,11 @@ export default function App() {
         if (authToken) {
           void reportUserActivity(authToken, 'video_exported', `Exported ${project.name}`);
         }
-        showToast(`Export ready (${(blob.size / (1024 * 1024)).toFixed(1)} MB)`);
+        showToast(`Render complete (${(blob.size / (1024 * 1024)).toFixed(1)} MB)`);
       };
 
       exporterRef.current = recorder;
-      recorder.start(250);
+      recorder.start(200);
       setIsFinalizingExport(false);
       setIsExporting(true);
       setExportSeconds(0);
@@ -1133,7 +1135,7 @@ export default function App() {
         autoStopTimerRef.current = window.setTimeout(() => stopExport(), autoStopSec * 1000);
       }
     } catch {
-      exportCanvasRef.current = null;
+      exportOverrideDimsRef.current = null;
       setIsFinalizingExport(false);
       showToast('Video recording unsupported in this browser');
     }
@@ -1231,7 +1233,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${screen === 'editor' ? 'editor-wide' : ''}`}>
+    <div className={`app-shell ${screen === 'editor' || screen === 'render' ? 'editor-wide' : ''}`}>
       {/* Hidden DOM media elements for canvas + WebAudio */}
       <video
         ref={mainVideoRef}
@@ -1289,7 +1291,7 @@ export default function App() {
         style={{ display: 'none' }}
       />
 
-      {screen !== 'editor' && (
+      {screen !== 'editor' && screen !== 'render' && (
         <div className="studio-shell-body">
           <aside className="desktop-sidebar">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1606,6 +1608,33 @@ export default function App() {
               }, 3500);
             }
           }}
+          onTakeSnapshot={handleTakeSnapshot}
+          onShareExport={handleShareExport}
+          onOpenRenderScreen={() => setScreen('render')}
+        />
+      )}
+
+      {screen === 'render' && (
+        <RenderScreen
+          project={project}
+          canvasRef={canvasRef}
+          videoDuration={videoDuration}
+          isExporting={isExporting}
+          isFinalizingExport={isFinalizingExport}
+          exportSeconds={exportSeconds}
+          exportTargetSeconds={exportTargetSeconds}
+          exportedUrl={exportedUrl}
+          exportedExt={exportedExt}
+          exportedSizeBytes={exportedSizeBytes}
+          renderFps={renderFps}
+          avgFrameMs={avgFrameMs}
+          lastRenderTookSec={lastRenderTookSec}
+          onBackToEditor={() => {
+            if (isExporting) stopExport();
+            setScreen('editor');
+          }}
+          onStartExport={(opts) => void startExport(opts)}
+          onStopExport={stopExport}
           onTakeSnapshot={handleTakeSnapshot}
           onShareExport={handleShareExport}
         />

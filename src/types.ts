@@ -30,7 +30,14 @@ export type PipPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'split-
 
 export type BgmType = 'none' | 'builtin-breaking' | 'builtin-studio' | 'custom';
 
-export type AppScreen = 'home' | 'projects' | 'favourites' | 'frames' | 'theme-detail' | 'editor';
+export type AppScreen =
+  | 'home'
+  | 'projects'
+  | 'favourites'
+  | 'frames'
+  | 'theme-detail'
+  | 'editor'
+  | 'render';
 
 export type EditorTool = 'bgm' | 'voice' | 'logo' | 'scroll' | 'lband' | 'sticker' | 'frame';
 

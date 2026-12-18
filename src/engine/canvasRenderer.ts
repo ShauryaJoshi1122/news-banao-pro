@@ -20,6 +20,7 @@ export interface RenderMediaSources {
 export interface RenderOptions {
   totalDurationSec?: number | null;
   forcePhase?: 'intro' | 'outro' | null;
+  overrideDims?: { width: number; height: number } | null;
 }
 
 export function getSequenceTotalSeconds(project: NewsProjectState): number {
@@ -75,6 +76,38 @@ let blurCtx: CanvasRenderingContext2D | null = null;
 let blurImgCacheKey = '';
 let blurImgCacheCanvas: HTMLCanvasElement | null = null;
 let blurImgCacheCtx: CanvasRenderingContext2D | null = null;
+
+let overlayCacheKey = '';
+let overlayCacheCanvas: HTMLCanvasElement | null = null;
+let overlayCacheCtx: CanvasRenderingContext2D | null = null;
+
+function buildOverlayCacheKey(
+  project: NewsProjectState,
+  boxes: CanvasLayoutBoxes,
+  sources: RenderMediaSources,
+  clockText: string
+): string {
+  return JSON.stringify([
+    boxes.W,
+    boxes.H,
+    project.layoutVariant,
+    project.frameStyle,
+    project.frameOverlayUrl,
+    sources.logoImage?.naturalWidth || 0,
+    sources.frameImage?.naturalWidth || 0,
+    sources.stickerImage?.naturalWidth || 0,
+    project.topBar,
+    project.channel,
+    clockText,
+    project.headline,
+    project.lBand,
+    project.watermark,
+    project.textLayers,
+    project.infoWidget,
+    boxes.pipMedia,
+    boxes.mainMedia,
+  ]);
+}
 
 let cachedClockBucket = -1;
 let cachedClockStr = '';
@@ -133,9 +166,10 @@ function pointInBox(px: number, py: number, b: RectBox | null): boolean {
 
 export function getCanvasLayoutBoxes(
   project: NewsProjectState,
-  pipAspect = 0.75
+  pipAspect = 0.75,
+  overrideDims?: { width: number; height: number } | null
 ): CanvasLayoutBoxes {
-  const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
+  const dims = overrideDims ?? RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
   const W = dims.width;
   const H = dims.height;
   const isPortrait = H > W;
@@ -987,7 +1021,7 @@ export function renderNewsFrame(
 
   const pipSize = pipSrc ? getDrawableSize(pipSrc) : { w: 4, h: 3 };
   const pipAspect = pipSize.w && pipSize.h ? pipSize.h / pipSize.w : 0.75;
-  const boxes = getCanvasLayoutBoxes(project, pipAspect);
+  const boxes = getCanvasLayoutBoxes(project, pipAspect, options?.overrideDims);
   const { W, H, framePad } = boxes;
   const isPortrait = H > W;
 
@@ -1096,214 +1130,402 @@ export function renderNewsFrame(
     }
   }
 
-  // 4. Dual Captions / Reporter Name Strip
-  if (boxes.dualCaptions && boxes.pipMedia && boxes.mainMedia) {
-    const cb = boxes.dualCaptions;
-    ctx.save();
-    ctx.fillStyle = project.headline.captionBg;
-    if (project.layoutVariant === 'dual-box') {
-      ctx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
-      ctx.fillRect(boxes.mainMedia.x, cb.y, boxes.mainMedia.w, cb.h);
-      ctx.fillStyle = project.headline.captionTextColor;
-      ctx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        project.headline.leftCaption || 'TYPE TEXT HERE',
-        boxes.pipMedia.x + boxes.pipMedia.w / 2,
-        cb.y + cb.h / 2
-      );
-      ctx.fillText(
-        project.headline.rightCaption || 'TYPE TEXT HERE',
-        boxes.mainMedia.x + boxes.mainMedia.w / 2,
-        cb.y + cb.h / 2
-      );
-    } else if (project.layoutVariant === 'reporter-split') {
-      ctx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
-      ctx.fillStyle = project.headline.captionTextColor;
-      ctx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        project.headline.leftCaption || project.channel.location || 'REPORTER',
-        boxes.pipMedia.x + boxes.pipMedia.w / 2,
-        cb.y + cb.h / 2
-      );
-    }
-    ctx.restore();
+  // 4-11 Static Overlay Composite Cache (Reduces per-frame Canvas2D work by ~4x)
+  const clockStr = getCachedClockText();
+  const oKey = buildOverlayCacheKey(project, boxes, sources, clockStr);
+  if (!overlayCacheCanvas) {
+    overlayCacheCanvas = document.createElement('canvas');
+    overlayCacheCtx = overlayCacheCanvas.getContext('2d');
+  }
+  if (overlayCacheCanvas.width !== W || overlayCacheCanvas.height !== H) {
+    overlayCacheCanvas.width = W;
+    overlayCacheCanvas.height = H;
+    overlayCacheKey = '';
   }
 
-  // 5. Top Header Bar
-  if (boxes.topBar) {
-    const tb = boxes.topBar;
-    ctx.save();
-    ctx.fillStyle = project.topBar.bgColor;
-    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+  if (overlayCacheKey !== oKey && overlayCacheCtx) {
+    overlayCacheKey = oKey;
+    const octx = overlayCacheCtx;
+    octx.clearRect(0, 0, W, H);
 
-    // Subtle broadcast sheen & bottom accent rim
-    const topSheen = ctx.createLinearGradient(tb.x, tb.y, tb.x, tb.y + tb.h);
-    topSheen.addColorStop(0, 'rgba(255,255,255,0.16)');
-    topSheen.addColorStop(0.55, 'rgba(255,255,255,0)');
-    topSheen.addColorStop(1, 'rgba(0,0,0,0.22)');
-    ctx.fillStyle = topSheen;
-    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fillRect(tb.x, tb.y + tb.h - 2, tb.w, 2);
-
-    if (project.effects?.breakingSweep) {
-      const sweepPhase = (timeSec * 0.45) % 1.4;
-      const sx = tb.x + sweepPhase * tb.w - tb.w * 0.2;
-      const sweepGrad = ctx.createLinearGradient(sx, tb.y, sx + tb.w * 0.2, tb.y);
-      sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
-      sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.24)');
-      sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = sweepGrad;
-      ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
-    }
-
-    ctx.font = `900 ${Math.round(tb.h * 0.44 * project.topBar.fontSize)}px "${project.headline.fontFamily}", Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const topMaxW = tb.w - Math.round(W * 0.28);
-    ctx.fillStyle = 'rgba(0,0,0,0.42)';
-    ctx.fillText(project.topBar.text, tb.x + tb.w / 2 + 1.5, tb.y + tb.h / 2 + 1.5, topMaxW);
-    ctx.fillStyle = project.topBar.textColor;
-    ctx.fillText(project.topBar.text, tb.x + tb.w / 2, tb.y + tb.h / 2, topMaxW);
-    ctx.restore();
-  }
-
-  // Channel Logo
-  if (boxes.logo) {
-    const lb = boxes.logo;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    drawRoundedRect(ctx, lb.x + 2, lb.y + 3, lb.w, lb.h, 8);
-    ctx.fill();
-    ctx.fillStyle = project.channel.logoBg;
-    drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
-    ctx.fill();
-
-    if (sources.logoImage && sources.logoImage.naturalWidth > 0) {
-      drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
-      ctx.clip();
-      ctx.drawImage(sources.logoImage, lb.x, lb.y, lb.w, lb.h);
-    } else {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `900 ${Math.round(lb.w * 0.34)}px Inter, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('LOGO', lb.x + lb.w / 2, lb.y + lb.h / 2);
-    }
-    ctx.restore();
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Live Badge + Location/Clock sub-pill
-  if (boxes.liveBadge && project.channel.badgeText.trim()) {
-    const lv = boxes.liveBadge;
-    ctx.save();
-    ctx.fillStyle = project.channel.badgeBg;
-    drawRoundedRect(ctx, lv.x, lv.y, lv.w, lv.h, 6);
-    ctx.fill();
-    if (project.channel.showLiveDot) {
-      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(timeSec * 4));
-      ctx.fillStyle = `rgba(239,68,68,${pulse.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(lv.x + 14, lv.y + lv.h / 2, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 13px Inter, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(project.channel.badgeText.toUpperCase(), lv.x + 24, lv.y + lv.h / 2);
-
-    // Location & Live Clock pill just below Live Badge
-    if (project.channel.showClock || project.channel.location.trim()) {
-      const nowStr = getCachedClockText();
-      const meta = [
-        project.channel.location.trim().toUpperCase(),
-        project.channel.showClock ? nowStr : '',
-      ]
-        .filter(Boolean)
-        .join(' • ');
-      if (meta) {
-        ctx.font = '700 11.5px Inter, sans-serif';
-        const mw = ctx.measureText(meta).width + 16;
-        const mx = project.channel.logoPosition === 'top-left' ? W - framePad - mw - 12 : lv.x;
-        const my = lv.y + lv.h + 14;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-        drawRoundedRect(ctx, mx, my, mw, 22, 5);
-        ctx.fill();
-        ctx.fillStyle = '#f1f5f9';
-        ctx.fillText(meta, mx + 8, my + 11);
+    // 4. Dual Captions / Reporter Name Strip
+    if (boxes.dualCaptions && boxes.pipMedia && boxes.mainMedia) {
+      const cb = boxes.dualCaptions;
+      octx.save();
+      octx.fillStyle = project.headline.captionBg;
+      if (project.layoutVariant === 'dual-box') {
+        octx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
+        octx.fillRect(boxes.mainMedia.x, cb.y, boxes.mainMedia.w, cb.h);
+        octx.fillStyle = project.headline.captionTextColor;
+        octx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText(
+          project.headline.leftCaption || 'TYPE TEXT HERE',
+          boxes.pipMedia.x + boxes.pipMedia.w / 2,
+          cb.y + cb.h / 2
+        );
+        octx.fillText(
+          project.headline.rightCaption || 'TYPE TEXT HERE',
+          boxes.mainMedia.x + boxes.mainMedia.w / 2,
+          cb.y + cb.h / 2
+        );
+      } else if (project.layoutVariant === 'reporter-split') {
+        octx.fillRect(boxes.pipMedia.x, cb.y, boxes.pipMedia.w, cb.h);
+        octx.fillStyle = project.headline.captionTextColor;
+        octx.font = `800 ${Math.round(cb.h * 0.46)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText(
+          project.headline.leftCaption || project.channel.location || 'REPORTER',
+          boxes.pipMedia.x + boxes.pipMedia.w / 2,
+          cb.y + cb.h / 2
+        );
       }
+      octx.restore();
     }
-    ctx.restore();
+
+    // 5. Top Header Bar Base
+    if (boxes.topBar) {
+      const tb = boxes.topBar;
+      octx.save();
+      octx.fillStyle = project.topBar.bgColor;
+      octx.fillRect(tb.x, tb.y, tb.w, tb.h);
+
+      const topSheen = octx.createLinearGradient(tb.x, tb.y, tb.x, tb.y + tb.h);
+      topSheen.addColorStop(0, 'rgba(255,255,255,0.16)');
+      topSheen.addColorStop(0.55, 'rgba(255,255,255,0)');
+      topSheen.addColorStop(1, 'rgba(0,0,0,0.22)');
+      octx.fillStyle = topSheen;
+      octx.fillRect(tb.x, tb.y, tb.w, tb.h);
+      octx.fillStyle = 'rgba(255,255,255,0.28)';
+      octx.fillRect(tb.x, tb.y + tb.h - 2, tb.w, 2);
+
+      octx.font = `900 ${Math.round(tb.h * 0.44 * project.topBar.fontSize)}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      const topMaxW = tb.w - Math.round(W * 0.28);
+      octx.fillStyle = 'rgba(0,0,0,0.42)';
+      octx.fillText(project.topBar.text, tb.x + tb.w / 2 + 1.5, tb.y + tb.h / 2 + 1.5, topMaxW);
+      octx.fillStyle = project.topBar.textColor;
+      octx.fillText(project.topBar.text, tb.x + tb.w / 2, tb.y + tb.h / 2, topMaxW);
+      octx.restore();
+    }
+
+    // Channel Logo
+    if (boxes.logo) {
+      const lb = boxes.logo;
+      octx.save();
+      octx.fillStyle = 'rgba(0,0,0,0.32)';
+      drawRoundedRect(octx, lb.x + 2, lb.y + 3, lb.w, lb.h, 8);
+      octx.fill();
+      octx.fillStyle = project.channel.logoBg;
+      drawRoundedRect(octx, lb.x, lb.y, lb.w, lb.h, 8);
+      octx.fill();
+
+      if (sources.logoImage && sources.logoImage.naturalWidth > 0) {
+        drawRoundedRect(octx, lb.x, lb.y, lb.w, lb.h, 8);
+        octx.clip();
+        octx.drawImage(sources.logoImage, lb.x, lb.y, lb.w, lb.h);
+      } else {
+        octx.fillStyle = '#ffffff';
+        octx.font = `900 ${Math.round(lb.w * 0.34)}px Inter, sans-serif`;
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.fillText('LOGO', lb.x + lb.w / 2, lb.y + lb.h / 2);
+      }
+      octx.restore();
+      octx.save();
+      octx.strokeStyle = 'rgba(255,255,255,0.34)';
+      octx.lineWidth = 2;
+      drawRoundedRect(octx, lb.x, lb.y, lb.w, lb.h, 8);
+      octx.stroke();
+      octx.restore();
+    }
+
+    // Live Badge Base + Location/Clock sub-pill
+    if (boxes.liveBadge && project.channel.badgeText.trim()) {
+      const lv = boxes.liveBadge;
+      octx.save();
+      octx.fillStyle = project.channel.badgeBg;
+      drawRoundedRect(octx, lv.x, lv.y, lv.w, lv.h, 6);
+      octx.fill();
+      octx.fillStyle = '#ffffff';
+      octx.font = '800 13px Inter, sans-serif';
+      octx.textAlign = 'left';
+      octx.textBaseline = 'middle';
+      octx.fillText(project.channel.badgeText.toUpperCase(), lv.x + 24, lv.y + lv.h / 2);
+
+      if (project.channel.showClock || project.channel.location.trim()) {
+        const meta = [
+          project.channel.location.trim().toUpperCase(),
+          project.channel.showClock ? clockStr : '',
+        ]
+          .filter(Boolean)
+          .join(' • ');
+        if (meta) {
+          octx.font = '700 11.5px Inter, sans-serif';
+          const mw = octx.measureText(meta).width + 16;
+          const mx = project.channel.logoPosition === 'top-left' ? W - framePad - mw - 12 : lv.x;
+          const my = lv.y + lv.h + 14;
+          octx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+          drawRoundedRect(octx, mx, my, mw, 22, 5);
+          octx.fill();
+          octx.fillStyle = '#f1f5f9';
+          octx.fillText(meta, mx + 8, my + 11);
+        }
+      }
+      octx.restore();
+    }
+
+    // 6. L-Band Sidebar
+    if (boxes.lBand) {
+      const lb = boxes.lBand;
+      octx.save();
+      octx.fillStyle = project.lBand.bgColor;
+      octx.fillRect(lb.x, lb.y, lb.w, lb.h);
+      octx.fillStyle = project.lBand.accentColor;
+      octx.fillRect(lb.x, lb.y, lb.w, 38);
+      octx.fillStyle = '#ffffff';
+      octx.font = '800 15px Inter, sans-serif';
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      octx.fillText(project.lBand.title, lb.x + lb.w / 2, lb.y + 19);
+
+      let iy = lb.y + 52;
+      octx.font = `700 15px "${project.headline.fontFamily}", Inter, sans-serif`;
+      octx.textAlign = 'left';
+      octx.textBaseline = 'top';
+      for (const item of project.lBand.items.slice(0, 5)) {
+        if (!item.trim()) continue;
+        const lines = wrapTextLines(octx, item, lb.w - 24, 2);
+        octx.fillStyle = 'rgba(255,255,255,0.08)';
+        drawRoundedRect(octx, lb.x + 8, iy, lb.w - 16, lines.length * 22 + 12, 6);
+        octx.fill();
+        octx.fillStyle = project.lBand.textColor;
+        lines.forEach((ln, idx) => octx.fillText(ln, lb.x + 14, iy + 6 + idx * 22));
+        iy += lines.length * 22 + 20;
+      }
+      octx.restore();
+    }
+
+    // 7. Lower-Third Breaking Headline Bar Base
+    if (boxes.lowerHeadline) {
+      const lh = boxes.lowerHeadline;
+      octx.save();
+      octx.fillStyle = 'rgba(0,0,0,0.32)';
+      drawRoundedRect(octx, lh.x + 2, lh.y + 3, lh.w, lh.h, 8);
+      octx.fill();
+      octx.fillStyle = project.headline.bannerBg;
+      drawRoundedRect(octx, lh.x, lh.y, lh.w, lh.h, 8);
+      octx.fill();
+
+      octx.save();
+      drawRoundedRect(octx, lh.x, lh.y, lh.w, lh.h, 8);
+      octx.clip();
+
+      const barSheen = octx.createLinearGradient(lh.x, lh.y, lh.x, lh.y + lh.h);
+      barSheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+      barSheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+      barSheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+      octx.fillStyle = barSheen;
+      octx.fillRect(lh.x, lh.y, lh.w, lh.h);
+
+      const tagW = Math.round(Math.min(W * 0.21, 200));
+      const slant = Math.round(lh.h * 0.22);
+      octx.fillStyle = project.headline.badgeBg;
+      octx.beginPath();
+      octx.moveTo(lh.x, lh.y);
+      octx.lineTo(lh.x + tagW + slant, lh.y);
+      octx.lineTo(lh.x + tagW, lh.y + lh.h);
+      octx.lineTo(lh.x, lh.y + lh.h);
+      octx.closePath();
+      octx.fill();
+
+      octx.strokeStyle = '#facc15';
+      octx.lineWidth = 3;
+      octx.beginPath();
+      octx.moveTo(lh.x + tagW + slant, lh.y);
+      octx.lineTo(lh.x + tagW, lh.y + lh.h);
+      octx.stroke();
+
+      octx.fillStyle = project.headline.badgeTextColor;
+      octx.font = `900 ${Math.round(lh.h * 0.28)}px Inter, sans-serif`;
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      const badgeWords = wrapTextLines(octx, project.headline.badgeLabel || 'BREAKING NEWS', tagW - 14, 2);
+      badgeWords.forEach((wLine, idx) => {
+        const offset = badgeWords.length === 1 ? 0 : idx === 0 ? -lh.h * 0.17 : lh.h * 0.17;
+        octx.fillText(wLine, lh.x + tagW / 2, lh.y + lh.h / 2 + offset);
+      });
+
+      const headFont = Math.round(lh.h * 0.37 * project.headline.fontSize);
+      octx.font = `800 ${headFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
+      octx.textAlign = 'left';
+      octx.textBaseline = 'middle';
+      const hLines = wrapTextLines(octx, project.headline.title, lh.w - tagW - slant - 24, isPortrait ? 2 : 1);
+      octx.fillStyle = 'rgba(0,0,0,0.36)';
+      hLines.forEach((ln, idx) => {
+        const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
+        octx.fillText(ln, lh.x + tagW + slant + 11.5, lh.y + lh.h / 2 + offset + 1.5);
+      });
+      octx.fillStyle = project.headline.textColor;
+      hLines.forEach((ln, idx) => {
+        const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
+        octx.fillText(ln, lh.x + tagW + slant + 10, lh.y + lh.h / 2 + offset);
+      });
+      octx.restore();
+      octx.restore();
+    }
+
+    // 9. Decorative Frame & Custom PNG Overlay
+    drawDecorativeFrame(octx, W, H, project.frameStyle);
+    if (sources.frameImage && sources.frameImage.naturalWidth > 0) {
+      octx.drawImage(sources.frameImage, 0, 0, W, H);
+    }
+
+    // 10. Watermark / Stamp & Custom Sticker Image
+    if (project.watermark.badge || project.watermark.customText || sources.stickerImage) {
+      const wy = (boxes.topBar ? boxes.topBar.y + boxes.topBar.h : framePad) + 12;
+      octx.save();
+      octx.globalAlpha = project.watermark.opacity;
+      if (project.watermark.badge) {
+        octx.font = '800 16px Inter, sans-serif';
+        const bw = octx.measureText(project.watermark.badge).width + 20;
+        octx.fillStyle = '#facc15';
+        drawRoundedRect(octx, framePad + 16, wy, bw, 28, 6);
+        octx.fill();
+        octx.fillStyle = '#111827';
+        octx.textAlign = 'left';
+        octx.textBaseline = 'middle';
+        octx.fillText(project.watermark.badge, framePad + 26, wy + 14);
+      }
+      if (project.watermark.customText) {
+        octx.font = '700 16px Inter, sans-serif';
+        octx.fillStyle = 'rgba(255,255,255,0.85)';
+        octx.textAlign = 'right';
+        octx.textBaseline = 'top';
+        octx.fillText(project.watermark.customText, W - framePad - 16, wy);
+      }
+      if (sources.stickerImage && sources.stickerImage.naturalWidth > 0) {
+        const sw = Math.round(W * (project.watermark.imageScale / 100));
+        const sh = Math.round(
+          sw * (sources.stickerImage.naturalHeight / Math.max(1, sources.stickerImage.naturalWidth))
+        );
+        const sx = (project.watermark.imageX / 100) * W - sw / 2;
+        const sy = (project.watermark.imageY / 100) * H - sh / 2;
+        octx.drawImage(sources.stickerImage, sx, sy, sw, sh);
+      }
+      octx.restore();
+    }
+
+    // 11. Floating Text Layers
+    for (const layer of project.textLayers) {
+      octx.save();
+      const scaledSize = Math.round(layer.fontSize * (Math.min(W, H) / 720));
+      const weight = layer.bold ? '800' : '500';
+      const slant = layer.italic ? 'italic ' : '';
+      octx.font = `${slant}${weight} ${scaledSize}px "${layer.fontFamily}", Inter, sans-serif`;
+      octx.textAlign = layer.align;
+      octx.textBaseline = 'middle';
+
+      const lx = (layer.x / 100) * W;
+      const ly = (layer.y / 100) * H;
+      const textLines = layer.text.split(/\r?\n/).filter((ln, idx, arr) => ln.length > 0 || arr.length === 1);
+      const lineH = scaledSize * 1.28;
+      const maxW = textLines.reduce((acc, ln) => Math.max(acc, octx.measureText(ln).width), 0);
+      const totalH = textLines.length * lineH;
+
+      if (layer.bgColor && layer.bgColor !== 'transparent') {
+        const boxX =
+          layer.align === 'center'
+            ? lx - maxW / 2 - 12
+            : layer.align === 'right'
+              ? lx - maxW - 12
+              : lx - 12;
+        octx.fillStyle = layer.bgColor;
+        drawRoundedRect(octx, boxX, ly - totalH / 2 - 4, maxW + 24, totalH + 8, 7);
+        octx.fill();
+      }
+
+      const firstY = ly - ((textLines.length - 1) * lineH) / 2;
+      octx.fillStyle = 'rgba(0,0,0,0.55)';
+      textLines.forEach((ln, idx) => {
+        octx.fillText(ln, lx + 2, firstY + idx * lineH + 2);
+      });
+      octx.fillStyle = layer.color;
+      textLines.forEach((ln, idx) => {
+        octx.fillText(ln, lx, firstY + idx * lineH);
+      });
+      octx.restore();
+    }
+
+    // Info Widget (Weather / Score / Market Pill)
+    if (boxes.infoWidget && project.infoWidget?.enabled) {
+      const iw = boxes.infoWidget;
+      octx.save();
+      octx.fillStyle = project.infoWidget.bgColor;
+      drawRoundedRect(octx, iw.x, iw.y, iw.w, iw.h, 7);
+      octx.fill();
+
+      const leftW = Math.round(iw.w * 0.48);
+      octx.fillStyle = project.headline.badgeBg;
+      drawRoundedRect(octx, iw.x, iw.y, leftW, iw.h, 7);
+      octx.fill();
+
+      octx.fillStyle = '#ffffff';
+      octx.font = '800 13px Inter, sans-serif';
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      octx.fillText(project.infoWidget.label.slice(0, 10), iw.x + leftW / 2, iw.y + iw.h / 2);
+
+      octx.fillStyle = '#facc15';
+      octx.font = '800 13px Inter, sans-serif';
+      octx.fillText(
+        project.infoWidget.value.slice(0, 10),
+        iw.x + leftW + (iw.w - leftW) / 2,
+        iw.y + iw.h / 2
+      );
+      octx.restore();
+    }
   }
 
-  // 6. L-Band Sidebar
-  if (boxes.lBand) {
-    const lb = boxes.lBand;
+  // Blit cached static overlay in ONE fast drawImage
+  if (overlayCacheCanvas) {
+    ctx.drawImage(overlayCacheCanvas, 0, 0);
+  }
+
+  // Animated Micro-Effects Drawn Per Frame (Shimmer Sweep, Blinking Dot, Badge Pulse, Urgent Glow)
+  if (boxes.topBar && project.effects?.breakingSweep) {
+    const tb = boxes.topBar;
+    const sweepPhase = (timeSec * 0.45) % 1.4;
+    const sx = tb.x + sweepPhase * tb.w - tb.w * 0.2;
+    const sweepGrad = ctx.createLinearGradient(sx, tb.y, sx + tb.w * 0.2, tb.y);
+    sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
+    sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+    sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.save();
-    ctx.fillStyle = project.lBand.bgColor;
-    ctx.fillRect(lb.x, lb.y, lb.w, lb.h);
-    ctx.fillStyle = project.lBand.accentColor;
-    ctx.fillRect(lb.x, lb.y, lb.w, 38);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 15px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(project.lBand.title, lb.x + lb.w / 2, lb.y + 19);
-
-    let iy = lb.y + 52;
-    ctx.font = `700 15px "${project.headline.fontFamily}", Inter, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    for (const item of project.lBand.items.slice(0, 5)) {
-      if (!item.trim()) continue;
-      const lines = wrapTextLines(ctx, item, lb.w - 24, 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      drawRoundedRect(ctx, lb.x + 8, iy, lb.w - 16, lines.length * 22 + 12, 6);
-      ctx.fill();
-      ctx.fillStyle = project.lBand.textColor;
-      lines.forEach((ln, idx) => ctx.fillText(ln, lb.x + 14, iy + 6 + idx * 22));
-      iy += lines.length * 22 + 20;
-    }
+    ctx.fillStyle = sweepGrad;
+    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
     ctx.restore();
   }
 
-  // 7. Lower-Third Breaking Headline Bar (Slanted TV badge + Glossy Sheen)
-  if (boxes.lowerHeadline) {
+  if (boxes.liveBadge && project.channel.badgeText.trim() && project.channel.showLiveDot) {
+    const lv = boxes.liveBadge;
+    const pulse = 0.4 + 0.6 * Math.abs(Math.sin(timeSec * 4));
+    ctx.fillStyle = `rgba(239,68,68,${pulse.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(lv.x + 14, lv.y + lv.h / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (boxes.lowerHeadline && project.effects?.pulseBadge) {
     const lh = boxes.lowerHeadline;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    drawRoundedRect(ctx, lh.x + 2, lh.y + 3, lh.w, lh.h, 8);
-    ctx.fill();
-    ctx.fillStyle = project.headline.bannerBg;
-    drawRoundedRect(ctx, lh.x, lh.y, lh.w, lh.h, 8);
-    ctx.fill();
-
-    // Clip inner gloss + slanted breaking tag
-    ctx.save();
-    drawRoundedRect(ctx, lh.x, lh.y, lh.w, lh.h, 8);
-    ctx.clip();
-
-    const barSheen = ctx.createLinearGradient(lh.x, lh.y, lh.x, lh.y + lh.h);
-    barSheen.addColorStop(0, 'rgba(255,255,255,0.12)');
-    barSheen.addColorStop(0.5, 'rgba(255,255,255,0)');
-    barSheen.addColorStop(1, 'rgba(0,0,0,0.18)');
-    ctx.fillStyle = barSheen;
-    ctx.fillRect(lh.x, lh.y, lh.w, lh.h);
-
     const tagW = Math.round(Math.min(W * 0.21, 200));
     const slant = Math.round(lh.h * 0.22);
-    ctx.fillStyle = project.headline.badgeBg;
+    const pAlpha = 0.08 + 0.16 * Math.abs(Math.sin(timeSec * 3.5));
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${pAlpha.toFixed(2)})`;
     ctx.beginPath();
     ctx.moveTo(lh.x, lh.y);
     ctx.lineTo(lh.x + tagW + slant, lh.y);
@@ -1311,53 +1533,6 @@ export function renderNewsFrame(
     ctx.lineTo(lh.x, lh.y + lh.h);
     ctx.closePath();
     ctx.fill();
-
-    // Gold accent slash separating tag from headline
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(lh.x + tagW + slant, lh.y);
-    ctx.lineTo(lh.x + tagW, lh.y + lh.h);
-    ctx.stroke();
-
-    if (project.effects?.pulseBadge) {
-      const pAlpha = 0.08 + 0.16 * Math.abs(Math.sin(timeSec * 3.5));
-      ctx.fillStyle = `rgba(255,255,255,${pAlpha.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.moveTo(lh.x, lh.y);
-      ctx.lineTo(lh.x + tagW + slant, lh.y);
-      ctx.lineTo(lh.x + tagW, lh.y + lh.h);
-      ctx.lineTo(lh.x, lh.y + lh.h);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.fillStyle = project.headline.badgeTextColor;
-    ctx.font = `900 ${Math.round(lh.h * 0.28)}px Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const badgeWords = wrapTextLines(ctx, project.headline.badgeLabel || 'BREAKING NEWS', tagW - 14, 2);
-    badgeWords.forEach((wLine, idx) => {
-      const offset = badgeWords.length === 1 ? 0 : idx === 0 ? -lh.h * 0.17 : lh.h * 0.17;
-      ctx.fillText(wLine, lh.x + tagW / 2, lh.y + lh.h / 2 + offset);
-    });
-
-    const headFont = Math.round(lh.h * 0.37 * project.headline.fontSize);
-    ctx.font = `800 ${headFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    const hLines = wrapTextLines(ctx, project.headline.title, lh.w - tagW - slant - 24, isPortrait ? 2 : 1);
-    ctx.fillStyle = 'rgba(0,0,0,0.36)';
-    hLines.forEach((ln, idx) => {
-      const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
-      ctx.fillText(ln, lh.x + tagW + slant + 11.5, lh.y + lh.h / 2 + offset + 1.5);
-    });
-    ctx.fillStyle = project.headline.textColor;
-    hLines.forEach((ln, idx) => {
-      const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
-      ctx.fillText(ln, lh.x + tagW + slant + 10, lh.y + lh.h / 2 + offset);
-    });
-    ctx.restore();
     ctx.restore();
   }
 
@@ -1405,122 +1580,12 @@ export function renderNewsFrame(
     ctx.restore();
   }
 
-  // 9. Decorative Frame & Custom PNG Overlay + Urgent Glow
   if (project.effects?.urgentGlow) {
     const alpha = 0.22 + 0.28 * Math.abs(Math.sin(timeSec * 3.8));
     ctx.save();
     ctx.strokeStyle = `rgba(239, 68, 68, ${alpha.toFixed(2)})`;
     ctx.lineWidth = Math.round(Math.min(W, H) * 0.018);
     ctx.strokeRect(0, 0, W, H);
-    ctx.restore();
-  }
-  drawDecorativeFrame(ctx, W, H, project.frameStyle);
-  if (sources.frameImage && sources.frameImage.naturalWidth > 0) {
-    ctx.drawImage(sources.frameImage, 0, 0, W, H);
-  }
-
-  // 10. Watermark / Stamp & Custom Overlay Sticker Image
-  if (project.watermark.badge || project.watermark.customText || sources.stickerImage) {
-    const wy = (boxes.topBar ? boxes.topBar.y + boxes.topBar.h : framePad) + 12;
-    ctx.save();
-    ctx.globalAlpha = project.watermark.opacity;
-    if (project.watermark.badge) {
-      ctx.font = '800 16px Inter, sans-serif';
-      const bw = ctx.measureText(project.watermark.badge).width + 20;
-      ctx.fillStyle = '#facc15';
-      drawRoundedRect(ctx, framePad + 16, wy, bw, 28, 6);
-      ctx.fill();
-      ctx.fillStyle = '#111827';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(project.watermark.badge, framePad + 26, wy + 14);
-    }
-    if (project.watermark.customText) {
-      ctx.font = '700 16px Inter, sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.fillText(project.watermark.customText, W - framePad - 16, wy);
-    }
-    if (sources.stickerImage && sources.stickerImage.naturalWidth > 0) {
-      const sw = Math.round(W * (project.watermark.imageScale / 100));
-      const sh = Math.round(
-        sw * (sources.stickerImage.naturalHeight / Math.max(1, sources.stickerImage.naturalWidth))
-      );
-      const sx = (project.watermark.imageX / 100) * W - sw / 2;
-      const sy = (project.watermark.imageY / 100) * H - sh / 2;
-      ctx.drawImage(sources.stickerImage, sx, sy, sw, sh);
-    }
-    ctx.restore();
-  }
-
-  // 11. Floating Text Layers (supports multi-line text)
-  for (const layer of project.textLayers) {
-    ctx.save();
-    const scaledSize = Math.round(layer.fontSize * (Math.min(W, H) / 720));
-    const weight = layer.bold ? '800' : '500';
-    const slant = layer.italic ? 'italic ' : '';
-    ctx.font = `${slant}${weight} ${scaledSize}px "${layer.fontFamily}", Inter, sans-serif`;
-    ctx.textAlign = layer.align;
-    ctx.textBaseline = 'middle';
-
-    const lx = (layer.x / 100) * W;
-    const ly = (layer.y / 100) * H;
-    const textLines = layer.text.split(/\r?\n/).filter((ln, idx, arr) => ln.length > 0 || arr.length === 1);
-    const lineH = scaledSize * 1.28;
-    const maxW = textLines.reduce((acc, ln) => Math.max(acc, ctx.measureText(ln).width), 0);
-    const totalH = textLines.length * lineH;
-
-    if (layer.bgColor && layer.bgColor !== 'transparent') {
-      const boxX =
-        layer.align === 'center'
-          ? lx - maxW / 2 - 12
-          : layer.align === 'right'
-            ? lx - maxW - 12
-            : lx - 12;
-      ctx.fillStyle = layer.bgColor;
-      drawRoundedRect(ctx, boxX, ly - totalH / 2 - 4, maxW + 24, totalH + 8, 7);
-      ctx.fill();
-    }
-
-    const firstY = ly - ((textLines.length - 1) * lineH) / 2;
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    textLines.forEach((ln, idx) => {
-      ctx.fillText(ln, lx + 2, firstY + idx * lineH + 2);
-    });
-    ctx.fillStyle = layer.color;
-    textLines.forEach((ln, idx) => {
-      ctx.fillText(ln, lx, firstY + idx * lineH);
-    });
-    ctx.restore();
-  }
-
-  // Info Widget (Weather / Score / Market Pill)
-  if (boxes.infoWidget && project.infoWidget?.enabled) {
-    const iw = boxes.infoWidget;
-    ctx.save();
-    ctx.fillStyle = project.infoWidget.bgColor;
-    drawRoundedRect(ctx, iw.x, iw.y, iw.w, iw.h, 7);
-    ctx.fill();
-
-    const leftW = Math.round(iw.w * 0.48);
-    ctx.fillStyle = project.headline.badgeBg;
-    drawRoundedRect(ctx, iw.x, iw.y, leftW, iw.h, 7);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 13px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(project.infoWidget.label.slice(0, 10), iw.x + leftW / 2, iw.y + iw.h / 2);
-
-    ctx.fillStyle = '#facc15';
-    ctx.font = '800 13px Inter, sans-serif';
-    ctx.fillText(
-      project.infoWidget.value.slice(0, 10),
-      iw.x + leftW + (iw.w - leftW) / 2,
-      iw.y + iw.h / 2
-    );
     ctx.restore();
   }
 

@@ -77,6 +77,7 @@ interface Props {
   onSeekMainVideo: (sec: number) => void;
   cameraActive: boolean;
   isExporting: boolean;
+  isFinalizingExport: boolean;
   exportSeconds: number;
   exportTargetSeconds: number | null;
   exportedUrl: string | null;
@@ -96,6 +97,7 @@ interface Props {
     durationSec?: number;
     fps?: 24 | 30 | 60;
     quality?: 'compact' | 'standard' | 'high';
+    scale?: 'native' | 'fast-720p' | 'turbo-540p';
   }) => void;
   onStopExport: () => void;
   onTakeSnapshot: () => void;
@@ -126,6 +128,7 @@ export const EditorScreen: React.FC<Props> = ({
   onSeekMainVideo,
   cameraActive,
   isExporting,
+  isFinalizingExport,
   exportSeconds,
   exportTargetSeconds,
   exportedUrl,
@@ -166,8 +169,9 @@ export const EditorScreen: React.FC<Props> = ({
 
   const [showTimelineModal, setShowTimelineModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
-  const [exportFps, setExportFps] = useState<24 | 30 | 60>(30);
-  const [exportQuality, setExportQuality] = useState<'compact' | 'standard' | 'high'>('standard');
+  const [exportFps, setExportFps] = useState<24 | 30 | 60>(24);
+  const [exportQuality, setExportQuality] = useState<'compact' | 'standard' | 'high'>('compact');
+  const [exportScale, setExportScale] = useState<'native' | 'fast-720p' | 'turbo-540p'>('fast-720p');
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -3283,17 +3287,38 @@ export const EditorScreen: React.FC<Props> = ({
               </button>
             </div>
 
-            {!isExporting ? (
+            {!isExporting && !isFinalizingExport ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="ui-card" style={{ marginBottom: 0 }}>
                   <div className="ui-field">
-                    <label>Render Quality & Bitrate</label>
+                    <label>Export Resolution Speed</label>
                     <div className="ui-pill-row">
                       {(
                         [
-                          { id: 'compact', label: 'Compact (2.5 Mbps)' },
-                          { id: 'standard', label: 'Standard HD (5 Mbps)' },
-                          { id: 'high', label: 'Broadcast High (8 Mbps)' },
+                          { id: 'turbo-540p', label: 'Turbo 540p (4× Fast)' },
+                          { id: 'fast-720p', label: 'Fast HD 720p' },
+                          { id: 'native', label: 'Original Size' },
+                        ] as const
+                      ).map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          className={`ui-pill ${exportScale === sc.id ? 'active' : ''}`}
+                          onClick={() => setExportScale(sc.id)}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ui-field">
+                    <label>Bitrate Quality</label>
+                    <div className="ui-pill-row">
+                      {(
+                        [
+                          { id: 'compact', label: 'Fast (2.5M)' },
+                          { id: 'standard', label: 'HD (4.5M)' },
+                          { id: 'high', label: 'High (7.5M)' },
                         ] as const
                       ).map((q) => (
                         <button
@@ -3317,28 +3342,51 @@ export const EditorScreen: React.FC<Props> = ({
                           className={`ui-pill ${exportFps === fpsVal ? 'active' : ''}`}
                           onClick={() => setExportFps(fpsVal)}
                         >
-                          {fpsVal} FPS
+                          {fpsVal} FPS{fpsVal === 24 ? ' (Fast)' : ''}
                         </button>
                       ))}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="ui-btn primary"
-                    onClick={() => onStartExport({ fps: exportFps, quality: exportQuality })}
+                    onClick={() =>
+                      onStartExport({ fps: exportFps, quality: exportQuality, scale: exportScale })
+                    }
                   >
                     <Video size={14} /> Start Live Export
                   </button>
-                  {[10, 15, 30, 60].map((sec) => (
+                  {project.mainMedia.type === 'video' && videoDuration > 1 && (
+                    <button
+                      type="button"
+                      className="ui-btn"
+                      onClick={() =>
+                        onStartExport({
+                          durationSec: Math.ceil(videoDuration),
+                          fps: exportFps,
+                          quality: exportQuality,
+                          scale: exportScale,
+                        })
+                      }
+                    >
+                      Match Clip ({Math.ceil(videoDuration)}s)
+                    </button>
+                  )}
+                  {[5, 10, 15, 30, 60].map((sec) => (
                     <button
                       key={sec}
                       type="button"
                       className="ui-btn"
                       onClick={() =>
-                        onStartExport({ durationSec: sec, fps: exportFps, quality: exportQuality })
+                        onStartExport({
+                          durationSec: sec,
+                          fps: exportFps,
+                          quality: exportQuality,
+                          scale: exportScale,
+                        })
                       }
                     >
                       {sec}s
@@ -3349,6 +3397,15 @@ export const EditorScreen: React.FC<Props> = ({
                   <Camera size={14} /> Save Thumbnail PNG
                 </button>
               </div>
+            ) : isFinalizingExport ? (
+              <div className="ui-card" style={{ borderColor: '#881d38', textAlign: 'center', padding: 16 }}>
+                <div style={{ fontWeight: 800, color: '#881d38', marginBottom: 4 }}>
+                  Finalizing & Saving Video File...
+                </div>
+                <div style={{ fontSize: 12, color: '#6e6367' }}>
+                  Flushing last encoded frames & audio track
+                </div>
+              </div>
             ) : (
               <div className="ui-card" style={{ borderColor: '#dc2626' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -3358,7 +3415,7 @@ export const EditorScreen: React.FC<Props> = ({
                       {exportTargetSeconds ? ` / ${exportTargetSeconds}s` : ''}
                     </div>
                     <div style={{ fontSize: 11.5, color: '#6e6367' }}>
-                      Target {exportFps} FPS (Live {renderFps || exportFps} FPS) • {exportQuality.toUpperCase()} + mixed audio
+                      {exportScale} • {exportFps} FPS (Live {renderFps || exportFps} FPS) • {exportQuality.toUpperCase()}
                     </div>
                   </div>
                   <button type="button" className="ui-btn primary" onClick={onStopExport}>

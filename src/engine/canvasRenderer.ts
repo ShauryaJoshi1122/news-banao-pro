@@ -577,12 +577,29 @@ function applyChromaKeyPixels(
   ctx.putImageData(imgData, 0, 0);
 }
 
+const wrapCache = new Map<string, string[]>();
+const measureCache = new Map<string, number>();
+
+function measureCached(ctx: CanvasRenderingContext2D, keyText: string): number {
+  const key = `${ctx.font}|${keyText}`;
+  const hit = measureCache.get(key);
+  if (hit !== undefined) return hit;
+  const w = ctx.measureText(keyText).width;
+  if (measureCache.size > 64) measureCache.clear();
+  measureCache.set(key, w);
+  return w;
+}
+
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
   maxLines: number
 ): string[] {
+  const cacheKey = `${ctx.font}|${Math.round(maxWidth)}|${maxLines}|${text}`;
+  const cached = wrapCache.get(cacheKey);
+  if (cached) return cached;
+
   const paragraphs = text.split(/\r?\n/).map((p) => p.trim()).filter(Boolean);
   if (!paragraphs.length) return [];
   const lines: string[] = [];
@@ -615,6 +632,8 @@ function wrapTextLines(
       lines[lastIdx] = `${lines[lastIdx].trim()}…`;
     }
   }
+  if (wrapCache.size > 64) wrapCache.clear();
+  wrapCache.set(cacheKey, lines);
   return lines;
 }
 
@@ -624,18 +643,16 @@ function drawStoryPanel(
   project: NewsProjectState
 ): void {
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  drawRoundedRect(ctx, b.x + 3, b.y + 4, b.w, b.h, 10);
+  ctx.fill();
+
   const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
   grad.addColorStop(0, project.headline.storyBgTop);
   grad.addColorStop(1, project.headline.storyBgBottom);
   ctx.fillStyle = grad;
   drawRoundedRect(ctx, b.x, b.y, b.w, b.h, 10);
   ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
 
   ctx.strokeStyle = 'rgba(255,255,255,0.32)';
   ctx.lineWidth = 2;
@@ -666,9 +683,6 @@ function drawStoryPanel(
     14,
     Math.round(Math.min(b.w, b.h) * 0.085 * project.headline.storyFontSize)
   );
-  ctx.fillStyle = project.headline.storyTextColor;
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 3;
   ctx.font = `700 ${fontSize}px "${project.headline.fontFamily}", Inter, sans-serif`;
   ctx.textAlign = project.headline.storyAlign;
   ctx.textBaseline = 'top';
@@ -685,6 +699,11 @@ function drawStoryPanel(
         ? b.x + b.w - 18
         : b.x + b.w / 2;
 
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, tx + 1.5, startY + idx * lineH + 1.5);
+  });
+  ctx.fillStyle = project.headline.storyTextColor;
   lines.forEach((line, idx) => {
     ctx.fillText(line, tx, startY + idx * lineH);
   });
@@ -760,7 +779,8 @@ export function renderNewsFrame(
   sources: RenderMediaSources,
   timeMs: number,
   selectedTarget: EditableTarget | null = null,
-  showSafeGuides = false
+  showSafeGuides = false,
+  fastMode = true
 ): void {
   const mainSrc =
     project.mainMedia.type === 'video' && sources.mainVideo && sources.mainVideo.readyState >= 2
@@ -787,7 +807,7 @@ export function renderNewsFrame(
   const timeSec = timeMs / 1000;
 
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = fastMode ? 'medium' : 'high';
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#111318';
   ctx.fillRect(0, 0, W, H);
@@ -870,15 +890,12 @@ export function renderNewsFrame(
         const keyed = drawChromaKeyedSource(pipSrc, pb.w, pb.h, project.pipMedia.chromaKey);
         ctx.drawImage(keyed, pb.x, pb.y, pb.w, pb.h);
       } else {
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 14;
-        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        drawRoundedRect(ctx, pb.x + 3, pb.y + 4, pb.w, pb.h, project.pipMedia.rounded ? 16 : 4);
+        ctx.fill();
         drawRoundedRect(ctx, pb.x, pb.y, pb.w, pb.h, project.pipMedia.rounded ? 16 : 4);
         ctx.fillStyle = '#0f172a';
         ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
         ctx.clip();
         drawMediaInRect(ctx, pipSrc, pb, 'cover');
         ctx.restore();
@@ -959,13 +976,14 @@ export function renderNewsFrame(
       ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
     }
 
-    ctx.fillStyle = project.topBar.textColor;
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 4;
     ctx.font = `900 ${Math.round(tb.h * 0.44 * project.topBar.fontSize)}px "${project.headline.fontFamily}", Inter, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(project.topBar.text, tb.x + tb.w / 2, tb.y + tb.h / 2, tb.w - Math.round(W * 0.28));
+    const topMaxW = tb.w - Math.round(W * 0.28);
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.fillText(project.topBar.text, tb.x + tb.w / 2 + 1.5, tb.y + tb.h / 2 + 1.5, topMaxW);
+    ctx.fillStyle = project.topBar.textColor;
+    ctx.fillText(project.topBar.text, tb.x + tb.w / 2, tb.y + tb.h / 2, topMaxW);
     ctx.restore();
   }
 
@@ -973,13 +991,12 @@ export function renderNewsFrame(
   if (boxes.logo) {
     const lb = boxes.logo;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 8;
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    drawRoundedRect(ctx, lb.x + 2, lb.y + 3, lb.w, lb.h, 8);
+    ctx.fill();
     ctx.fillStyle = project.channel.logoBg;
     drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
     ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
 
     if (sources.logoImage && sources.logoImage.naturalWidth > 0) {
       drawRoundedRect(ctx, lb.x, lb.y, lb.w, lb.h, 8);
@@ -1080,15 +1097,12 @@ export function renderNewsFrame(
   if (boxes.lowerHeadline) {
     const lh = boxes.lowerHeadline;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.4)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    drawRoundedRect(ctx, lh.x + 2, lh.y + 3, lh.w, lh.h, 8);
+    ctx.fill();
     ctx.fillStyle = project.headline.bannerBg;
     drawRoundedRect(ctx, lh.x, lh.y, lh.w, lh.h, 8);
     ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
 
     // Clip inner gloss + slanted breaking tag
     ctx.save();
@@ -1144,13 +1158,16 @@ export function renderNewsFrame(
     });
 
     const headFont = Math.round(lh.h * 0.37 * project.headline.fontSize);
-    ctx.fillStyle = project.headline.textColor;
-    ctx.shadowColor = 'rgba(0,0,0,0.35)';
-    ctx.shadowBlur = 3;
     ctx.font = `800 ${headFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const hLines = wrapTextLines(ctx, project.headline.title, lh.w - tagW - slant - 24, isPortrait ? 2 : 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    hLines.forEach((ln, idx) => {
+      const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
+      ctx.fillText(ln, lh.x + tagW + slant + 11.5, lh.y + lh.h / 2 + offset + 1.5);
+    });
+    ctx.fillStyle = project.headline.textColor;
     hLines.forEach((ln, idx) => {
       const offset = hLines.length === 1 ? 0 : idx === 0 ? -headFont * 0.58 : headFont * 0.58;
       ctx.fillText(ln, lh.x + tagW + slant + 10, lh.y + lh.h / 2 + offset);
@@ -1173,7 +1190,7 @@ export function renderNewsFrame(
     const tickFont = Math.round(tb.h * 0.46);
     if (labelTxt) {
       ctx.font = `900 ${Math.round(tickFont * 0.9)}px Inter, sans-serif`;
-      labelW = ctx.measureText(labelTxt).width + 24;
+      labelW = measureCached(ctx, labelTxt) + 24;
       ctx.fillStyle = project.ticker.labelBg;
       ctx.fillRect(tb.x, tb.y, labelW, tb.h);
       ctx.fillStyle = project.ticker.labelTextColor;
@@ -1189,7 +1206,7 @@ export function renderNewsFrame(
     const sep = `   ${project.ticker.separator || '●'}   `;
     const phrase = `${project.ticker.text.trim() || 'LIVE NEWS UPDATES'}${sep}`;
     ctx.font = `700 ${tickFont}px "${project.headline.fontFamily}", Inter, sans-serif`;
-    const phraseW = Math.max(200, ctx.measureText(phrase).width);
+    const phraseW = Math.max(200, measureCached(ctx, phrase));
     const offset = (timeSec * project.ticker.speed) % phraseW;
     ctx.fillStyle = project.ticker.textColor;
     ctx.textAlign = 'left';
@@ -1281,10 +1298,12 @@ export function renderNewsFrame(
       ctx.fill();
     }
 
-    ctx.fillStyle = layer.color;
-    ctx.shadowColor = 'rgba(0,0,0,0.65)';
-    ctx.shadowBlur = 5;
     const firstY = ly - ((textLines.length - 1) * lineH) / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    textLines.forEach((ln, idx) => {
+      ctx.fillText(ln, lx + 2, firstY + idx * lineH + 2);
+    });
+    ctx.fillStyle = layer.color;
     textLines.forEach((ln, idx) => {
       ctx.fillText(ln, lx, firstY + idx * lineH);
     });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Folder, Heart, Home, LayoutGrid, Plus, Settings, Sparkles, X } from 'lucide-react';
+import { Folder, Heart, Home, Image as ImageIcon, LayoutGrid, Plus, Settings, Sparkles, Trash2, X } from 'lucide-react';
 import { EditorScreen } from './components/EditorScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/LibraryScreens';
@@ -38,6 +38,53 @@ const PROJECTS_KEY = 'news-banno-projects-v2';
 const FAVS_KEY = 'news-banno-favs-v2';
 const BRAND_DEFAULTS_KEY = 'news-banno-brand-v1';
 const AUTO_OTA_KEY = 'news-banno-auto-ota-v1';
+
+async function imageSourceToDataUrl(src: string | File, maxSize = 240): Promise<string | null> {
+  if (typeof src === 'string' && src.startsWith('data:image/')) return src;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let objectUrl: string | null = null;
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxSize / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || 128) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || 128) * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx?.drawImage(img, 0, 0, w, h);
+        const data = c.toDataURL('image/png');
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        resolve(data);
+      } catch {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    };
+    if (typeof src === 'string') {
+      img.src = src;
+    } else {
+      objectUrl = URL.createObjectURL(src);
+      img.src = objectUrl;
+    }
+  });
+}
+
+function loadSavedBrandDefaults(): Partial<NewsProjectState['channel']> {
+  try {
+    const raw = localStorage.getItem(BRAND_DEFAULTS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<NewsProjectState['channel']>;
+  } catch {
+    return {};
+  }
+}
 
 export default function App() {
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
@@ -92,12 +139,19 @@ export default function App() {
   const [showSafeGuides, setShowSafeGuides] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
+  const [showBrandModal, setShowBrandModal] = useState(false);
+  const [brandDraft, setBrandDraft] = useState<NewsProjectState['channel']>(() => ({
+    ...createProjectFromVariant().channel,
+    ...loadSavedBrandDefaults(),
+  }));
+  const [applyBrandToCurrent, setApplyBrandToCurrent] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
   const [historyPast, setHistoryPast] = useState<NewsProjectState[]>([]);
   const [historyFuture, setHistoryFuture] = useState<NewsProjectState[]>([]);
 
   const [isExporting, setIsExporting] = useState(false);
+  const [isFinalizingExport, setIsFinalizingExport] = useState(false);
   const [exportSeconds, setExportSeconds] = useState(0);
   const [exportTargetSeconds, setExportTargetSeconds] = useState<number | null>(null);
   const [exportedUrl, setExportedUrl] = useState<string | null>(null);
@@ -107,6 +161,8 @@ export default function App() {
   const [renderFps, setRenderFps] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const exportCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const exportTargetFpsRef = useRef<number>(30);
   const mainVideoRef = useRef<HTMLVideoElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
   const bgmAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -247,25 +303,45 @@ export default function App() {
   }, [authToken, runTemplateSync, runAppUpdateCheck]);
 
   const applyBrandDefaults = useCallback((base: NewsProjectState): NewsProjectState => {
-    try {
-      const raw = localStorage.getItem(BRAND_DEFAULTS_KEY);
-      if (!raw) return base;
-      const saved = JSON.parse(raw) as Partial<NewsProjectState['channel']>;
-      return { ...base, channel: { ...base.channel, ...saved, logoUrl: base.channel.logoUrl } };
-    } catch {
-      return base;
-    }
+    const saved = loadSavedBrandDefaults();
+    if (!Object.keys(saved).length) return base;
+    return {
+      ...base,
+      channel: {
+        ...base.channel,
+        ...saved,
+        logoUrl: saved.logoUrl ?? base.channel.logoUrl,
+      },
+    };
   }, []);
 
+  const persistBrandChannel = useCallback(
+    async (channelInput: NewsProjectState['channel'], updateActiveProject = false) => {
+      try {
+        let persistentLogo = channelInput.logoUrl;
+        if (persistentLogo && !persistentLogo.startsWith('data:image/')) {
+          persistentLogo = (await imageSourceToDataUrl(persistentLogo, 240)) ?? null;
+        }
+        const toSave: NewsProjectState['channel'] = {
+          ...channelInput,
+          logoUrl: persistentLogo,
+        };
+        localStorage.setItem(BRAND_DEFAULTS_KEY, JSON.stringify(toSave));
+        setBrandDraft(toSave);
+        if (updateActiveProject) {
+          setProject((p) => ({ ...p, channel: { ...p.channel, ...toSave } }));
+        }
+        showToast('Default channel logo & name saved!');
+      } catch {
+        showToast('Could not save channel defaults');
+      }
+    },
+    [showToast]
+  );
+
   const handleSaveBrandDefaults = useCallback(() => {
-    try {
-      const { logoUrl: _omit, ...rest } = project.channel;
-      localStorage.setItem(BRAND_DEFAULTS_KEY, JSON.stringify(rest));
-      showToast('Channel branding saved as default');
-    } catch {
-      showToast('Could not save channel defaults');
-    }
-  }, [project.channel, showToast]);
+    void persistBrandChannel(project.channel, false);
+  }, [persistBrandChannel, project.channel]);
 
   const handleExportProjectsBackup = () => {
     const data = JSON.stringify({ projects: savedProjects, favourites }, null, 2);
@@ -569,11 +645,22 @@ export default function App() {
       sources,
       playheadMsRef.current,
       st.isExporting ? null : st.selectedTarget,
-      st.isExporting ? false : st.showSafeGuides
+      st.isExporting ? false : st.showSafeGuides,
+      true
     );
+
+    const exCanvas = exportCanvasRef.current;
+    if (st.isExporting && exCanvas) {
+      const exCtx = exCanvas.getContext('2d', { alpha: false });
+      if (exCtx) {
+        exCtx.imageSmoothingEnabled = true;
+        exCtx.imageSmoothingQuality = 'medium';
+        exCtx.drawImage(canvas, 0, 0, exCanvas.width, exCanvas.height);
+      }
+    }
   }, []);
 
-  // Stable canvas render loop while in editor (does NOT reset timeline on edits or pause)
+  // Stable canvas render loop while in editor (throttled to target FPS during export to free CPU)
   useEffect(() => {
     if (screen !== 'editor') return;
     let rafId = 0;
@@ -582,8 +669,12 @@ export default function App() {
     lastFrameAtRef.current = fpsWindowStart;
 
     const drawLoop = (now: number) => {
-      renderSingleFrame(now, true);
-      frameCount += 1;
+      const st = renderLoopStateRef.current;
+      const minStepMs = st.isExporting ? Math.max(15, 1000 / exportTargetFpsRef.current - 2) : 0;
+      if (!st.isExporting || now - lastFrameAtRef.current >= minStepMs) {
+        renderSingleFrame(now, true);
+        frameCount += 1;
+      }
       if (now - fpsWindowStart >= 1000) {
         setRenderFps(Math.round((frameCount * 1000) / (now - fpsWindowStart)));
         frameCount = 0;
@@ -818,6 +909,7 @@ export default function App() {
       exportPumpTimerRef.current = null;
     }
     if (exporterRef.current && exporterRef.current.state !== 'inactive') {
+      setIsFinalizingExport(true);
       try {
         exporterRef.current.requestData();
       } catch {
@@ -832,6 +924,7 @@ export default function App() {
     durationSec?: number;
     fps?: 24 | 30 | 60;
     quality?: 'compact' | 'standard' | 'high';
+    scale?: 'native' | 'fast-720p' | 'turbo-540p';
   }) => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -839,14 +932,16 @@ export default function App() {
       return;
     }
 
-    const fps = opts?.fps ?? 30;
+    const fps = opts?.fps ?? 24;
+    exportTargetFpsRef.current = fps;
     const autoStopSec = opts?.durationSec;
+    const scaleMode = opts?.scale ?? 'fast-720p';
     const bitrateMap = {
       compact: 2_500_000,
-      standard: 5_000_000,
-      high: 8_000_000,
+      standard: 4_500_000,
+      high: 7_500_000,
     } as const;
-    const videoBitsPerSecond = bitrateMap[opts?.quality ?? 'standard'];
+    const videoBitsPerSecond = bitrateMap[opts?.quality ?? 'compact'];
 
     const mixer = ensureAudioConnected();
     try {
@@ -855,6 +950,30 @@ export default function App() {
       // ignore resume errors
     }
     syncStart();
+
+    // Prepare optional downscaled offscreen canvas for faster mobile/CPU encoding
+    const dims = RESOLUTION_MAP[project.resolution] ?? { width: 1280, height: 720 };
+    let targetW = dims.width;
+    let targetH = dims.height;
+    if (scaleMode !== 'native') {
+      const targetShort = scaleMode === 'turbo-540p' ? 540 : 720;
+      const curShort = Math.min(dims.width, dims.height);
+      if (curShort > targetShort) {
+        const ratio = targetShort / curShort;
+        targetW = Math.round((dims.width * ratio) / 2) * 2;
+        targetH = Math.round((dims.height * ratio) / 2) * 2;
+      }
+    }
+
+    if (targetW !== dims.width || targetH !== dims.height) {
+      const off = document.createElement('canvas');
+      off.width = targetW;
+      off.height = targetH;
+      exportCanvasRef.current = off;
+    } else {
+      exportCanvasRef.current = null;
+    }
+
     // Draw a crisp clean frame immediately without selection guides before stream capture starts
     renderLoopStateRef.current = {
       ...renderLoopStateRef.current,
@@ -863,16 +982,16 @@ export default function App() {
     };
     renderSingleFrame(performance.now(), false);
 
-    const videoStream = canvas.captureStream(fps);
+    const captureTarget = exportCanvasRef.current ?? canvas;
+    const videoStream = captureTarget.captureStream(fps);
     const mixedAudio = mixer.getMixedStream();
     const audioTracks = mixedAudio ? mixedAudio.getAudioTracks().filter((t) => t.readyState === 'live') : [];
     const combined = new MediaStream([...videoStream.getVideoTracks(), ...audioTracks]);
 
     const mimeCandidates = [
       { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
-      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
       { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
-      { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
       { mime: 'video/webm', ext: 'webm' },
     ];
     const chosen = mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || {
@@ -894,11 +1013,15 @@ export default function App() {
         if (ev.data.size > 0) exportChunksRef.current.push(ev.data);
       };
       recorder.onerror = () => {
+        exportCanvasRef.current = null;
+        setIsFinalizingExport(false);
         stopExport();
         showToast('Recording error occurred');
       };
       recorder.onstop = () => {
         videoStream.getTracks().forEach((t) => t.stop());
+        exportCanvasRef.current = null;
+        setIsFinalizingExport(false);
         if (exportedUrlRef.current) {
           URL.revokeObjectURL(exportedUrlRef.current);
           exportedUrlRef.current = null;
@@ -918,11 +1041,11 @@ export default function App() {
 
       exporterRef.current = recorder;
       recorder.start(250);
+      setIsFinalizingExport(false);
       setIsExporting(true);
       setExportSeconds(0);
       setExportTargetSeconds(autoStopSec ?? null);
       exportTimerRef.current = window.setInterval(() => setExportSeconds((s) => s + 1), 1000);
-      // Background frame pump ensures captureStream gets steady frames even if rAF pauses/throttles
       const frameIntervalMs = Math.max(16, Math.round(1000 / fps));
       exportPumpTimerRef.current = window.setInterval(() => {
         const now = performance.now();
@@ -934,6 +1057,8 @@ export default function App() {
         autoStopTimerRef.current = window.setTimeout(() => stopExport(), autoStopSec * 1000);
       }
     } catch {
+      exportCanvasRef.current = null;
+      setIsFinalizingExport(false);
       showToast('Video recording unsupported in this browser');
     }
   };
@@ -1166,6 +1291,32 @@ export default function App() {
                 </div>
               </div>
 
+              <button
+                type="button"
+                className="ui-btn"
+                style={{ width: '100%', justifyContent: 'flex-start' }}
+                onClick={() => {
+                  setBrandDraft({
+                    ...createProjectFromVariant().channel,
+                    ...loadSavedBrandDefaults(),
+                  });
+                  setShowBrandModal(true);
+                }}
+              >
+                {brandDraft.logoUrl ? (
+                  <img
+                    src={brandDraft.logoUrl}
+                    alt=""
+                    style={{ width: 20, height: 20, borderRadius: 5, objectFit: 'cover' }}
+                  />
+                ) : (
+                  <ImageIcon size={15} color="#881d38" />
+                )}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {brandDraft.name || 'Default Channel & Logo'}
+                </span>
+              </button>
+
               <button type="button" className="ui-btn" style={{ width: '100%' }} onClick={() => setShowDrawer(true)}>
                 <Settings size={15} /> Studio Settings & Sync
               </button>
@@ -1188,6 +1339,15 @@ export default function App() {
                 }
                 announcementColor={remoteConfig?.announcementColor}
                 userName={authUser.name}
+                defaultBrandName={brandDraft.name}
+                defaultBrandLogo={brandDraft.logoUrl}
+                onOpenBrandDefaults={() => {
+                  setBrandDraft({
+                    ...createProjectFromVariant().channel,
+                    ...loadSavedBrandDefaults(),
+                  });
+                  setShowBrandModal(true);
+                }}
                 onSyncTemplates={() => void runTemplateSync(true)}
                 onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
                 onResumeProject={handleOpenSavedProject}
@@ -1266,7 +1426,7 @@ export default function App() {
                   showToast('Frame uploaded');
                 }}
                 onUseFrame={(fr) => {
-                  const next = createProjectFromVariant();
+                  const next = applyBrandDefaults(createProjectFromVariant());
                   next.frameOverlayUrl = fr.url;
                   setProject(next);
                   setScreen('editor');
@@ -1303,6 +1463,7 @@ export default function App() {
           }}
           cameraActive={cameraActive}
           isExporting={isExporting}
+          isFinalizingExport={isFinalizingExport}
           exportSeconds={exportSeconds}
           exportTargetSeconds={exportTargetSeconds}
           exportedUrl={exportedUrl}
@@ -1434,11 +1595,25 @@ export default function App() {
                   className="ui-btn primary"
                   onClick={() => {
                     setShowDrawer(false);
-                    setProject(createProjectFromVariant());
+                    setProject(applyBrandDefaults(createProjectFromVariant()));
                     setScreen('editor');
                   }}
                 >
                   + Create New News Video
+                </button>
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => {
+                    setShowDrawer(false);
+                    setBrandDraft({
+                      ...createProjectFromVariant().channel,
+                      ...loadSavedBrandDefaults(),
+                    });
+                    setShowBrandModal(true);
+                  }}
+                >
+                  <ImageIcon size={15} /> Set Default Channel Logo & Name
                 </button>
                 <button
                   type="button"
@@ -1529,6 +1704,193 @@ export default function App() {
               <div style={{ fontSize: 11.5, color: '#6e6367', lineHeight: 1.5 }}>
                 Space: Play/Pause • Ctrl+Z: Undo • Ctrl+Y: Redo • Ctrl+S: Save Draft
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBrandModal && (
+        <div className="modal-backdrop" onClick={() => setShowBrandModal(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-card-title">
+              <span>Default Channel Logo & Name</span>
+              <button type="button" className="icon-btn" onClick={() => setShowBrandModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="ui-card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 58,
+                  height: 58,
+                  borderRadius: 12,
+                  background: brandDraft.logoBg || '#881d38',
+                  display: 'grid',
+                  placeItems: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  border: '2px solid #e5dbe0',
+                }}
+              >
+                {brandDraft.logoUrl ? (
+                  <img
+                    src={brandDraft.logoUrl}
+                    alt="Channel Logo"
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                ) : (
+                  <span style={{ color: '#fff', fontWeight: 900, fontSize: 13 }}>LOGO</span>
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14.5 }}>
+                  {brandDraft.name || 'News Banno Live'}
+                </div>
+                <div style={{ fontSize: 12, color: '#6e6367', marginBottom: 6 }}>
+                  Auto-applied to every template & new bulletin
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <label className="maroon-pill-btn" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                    <ImageIcon size={13} /> Upload Logo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const dataUrl = await imageSourceToDataUrl(f, 240);
+                        if (dataUrl) {
+                          setBrandDraft((d) => ({ ...d, logoUrl: dataUrl }));
+                        } else {
+                          showToast('Could not read logo image');
+                        }
+                      }}
+                    />
+                  </label>
+                  {brandDraft.logoUrl && (
+                    <button
+                      type="button"
+                      className="ui-pill"
+                      onClick={() => setBrandDraft((d) => ({ ...d, logoUrl: null }))}
+                    >
+                      <Trash2 size={12} /> Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="ui-card">
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Default Channel Name</label>
+                  <input
+                    type="text"
+                    value={brandDraft.name}
+                    placeholder="e.g. Aaj Ki Khabar"
+                    onChange={(e) => setBrandDraft((d) => ({ ...d, name: e.target.value }))}
+                  />
+                </div>
+                <div className="ui-field">
+                  <label>Default Location / City</label>
+                  <input
+                    type="text"
+                    value={brandDraft.location}
+                    placeholder="e.g. NEW DELHI"
+                    onChange={(e) => setBrandDraft((d) => ({ ...d, location: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="ui-grid-2">
+                <div className="ui-field">
+                  <label>Logo Position</label>
+                  <select
+                    value={brandDraft.logoPosition}
+                    onChange={(e) =>
+                      setBrandDraft((d) => ({
+                        ...d,
+                        logoPosition: e.target.value as 'top-left' | 'top-right',
+                      }))
+                    }
+                  >
+                    <option value="top-right">Top Right</option>
+                    <option value="top-left">Top Left</option>
+                  </select>
+                </div>
+                <div className="ui-field">
+                  <label>Live Badge Text</label>
+                  <input
+                    type="text"
+                    value={brandDraft.badgeText}
+                    onChange={(e) => setBrandDraft((d) => ({ ...d, badgeText: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="ui-grid-2">
+                <div className="ui-field" style={{ marginBottom: 0 }}>
+                  <label>Logo Box Bg</label>
+                  <input
+                    type="color"
+                    value={brandDraft.logoBg}
+                    onChange={(e) => setBrandDraft((d) => ({ ...d, logoBg: e.target.value }))}
+                  />
+                </div>
+                <div className="ui-field" style={{ marginBottom: 0 }}>
+                  <label>Live Pill Bg</label>
+                  <input
+                    type="color"
+                    value={brandDraft.badgeBg}
+                    onChange={(e) => setBrandDraft((d) => ({ ...d, badgeBg: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+                padding: '0 4px',
+              }}
+            >
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>Apply to active studio draft</span>
+              <input
+                type="checkbox"
+                checked={applyBrandToCurrent}
+                onChange={(e) => setApplyBrandToCurrent(e.target.checked)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="ui-btn primary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  void persistBrandChannel(brandDraft, applyBrandToCurrent);
+                  setShowBrandModal(false);
+                }}
+              >
+                Save Default Branding
+              </button>
+              <button
+                type="button"
+                className="ui-btn"
+                onClick={() => {
+                  localStorage.removeItem(BRAND_DEFAULTS_KEY);
+                  const reset = createProjectFromVariant().channel;
+                  setBrandDraft(reset);
+                  showToast('Channel defaults cleared');
+                }}
+              >
+                Reset
+              </button>
             </div>
           </div>
         </div>

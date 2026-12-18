@@ -57,6 +57,9 @@ interface Props {
   announcementText?: string | null;
   announcementColor?: string;
   userName?: string;
+  defaultBrandName?: string;
+  defaultBrandLogo?: string | null;
+  onOpenBrandDefaults: () => void;
   onSyncTemplates: () => void;
   onApplyAppUpdate: () => void;
   onResumeProject: (proj: NewsProjectState) => void;
@@ -79,6 +82,9 @@ export const HomeScreen: React.FC<Props> = ({
   announcementText,
   announcementColor,
   userName,
+  defaultBrandName,
+  defaultBrandLogo,
+  onOpenBrandDefaults,
   onSyncTemplates,
   onApplyAppUpdate,
   onResumeProject,
@@ -234,6 +240,21 @@ export const HomeScreen: React.FC<Props> = ({
               </button>
               <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('1:1')}>
                 1:1 Square
+              </button>
+              <button
+                type="button"
+                className="hero-cta-ghost"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={onOpenBrandDefaults}
+              >
+                {defaultBrandLogo && (
+                  <img
+                    src={defaultBrandLogo}
+                    alt=""
+                    style={{ width: 15, height: 15, borderRadius: 4, objectFit: 'cover' }}
+                  />
+                )}
+                <span>Channel: {defaultBrandName || 'Set Logo'}</span>
               </button>
             </div>
           </div>

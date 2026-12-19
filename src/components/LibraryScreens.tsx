@@ -1,5 +1,5 @@
-import React from 'react';
-import { Copy, FolderOpen, Frame, Heart, Menu, Plus, Trash2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Copy, FolderOpen, Frame, Heart, Menu, Plus, Search, Trash2 } from 'lucide-react';
 import { CustomFrameItem, NewsProjectState, ThemeVariantItem } from '../types';
 import { LayoutMiniPreview } from './ThemeDetailScreen';
 
@@ -10,13 +10,25 @@ export const ProjectsScreen: React.FC<{
   onDeleteProject: (id: string) => void;
   onCreateNew: () => void;
   onOpenDrawer: () => void;
-}> = ({ projects, onOpenProject, onDuplicateProject, onDeleteProject, onCreateNew, onOpenDrawer }) => (
+}> = ({ projects, onOpenProject, onDuplicateProject, onDeleteProject, onCreateNew, onOpenDrawer }) => {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? projects.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.headline.title.toLowerCase().includes(q) ||
+          p.channel.name.toLowerCase().includes(q)
+      )
+    : projects;
+
+  return (
   <>
     <header className="nb-header">
       <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer}>
         <Menu size={22} />
       </button>
-      <div className="nb-header-title">Projects</div>
+      <div className="nb-header-title">Projects ({projects.length})</div>
       <button type="button" className="icon-btn" onClick={onCreateNew} title="New Bulletin">
         <Plus size={20} />
       </button>
@@ -24,12 +36,35 @@ export const ProjectsScreen: React.FC<{
 
     <div className="scroll-body">
       <div className="scroll-inner">
-      {projects.length === 0 ? (
+      {projects.length > 0 && (
+        <div className="search-bar-pro" style={{ marginBottom: 12 }}>
+          <Search size={15} color="#8f8488" />
+          <input
+            type="text"
+            placeholder="Search saved projects or headlines..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              fontSize: 13,
+              color: 'var(--text)',
+            }}
+          />
+        </div>
+      )}
+      {filtered.length === 0 ? (
         <div className="ui-card" style={{ textAlign: 'center', padding: 28 }}>
           <FolderOpen size={32} color="#7e2d40" style={{ marginBottom: 8 }} />
-          <div style={{ fontWeight: 700, marginBottom: 4 }}>No Saved Projects Yet</div>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>
+            {projects.length === 0 ? 'No Saved Projects Yet' : 'No Matching Projects'}
+          </div>
           <p style={{ fontSize: 12.5, color: '#6e6367', margin: '0 0 14px' }}>
-            Create a news video or save a draft from the studio editor to access it here anytime.
+            {projects.length === 0
+              ? 'Create a news video or save a draft from the studio editor to access it here anytime.'
+              : 'Try a different keyword or clear your search filter.'}
           </p>
           <button type="button" className="maroon-pill-btn" onClick={onCreateNew}>
             <Plus size={14} /> Create New Bulletin
@@ -37,7 +72,7 @@ export const ProjectsScreen: React.FC<{
         </div>
       ) : (
         <div className="projects-grid">
-          {projects.map((p) => (
+          {filtered.map((p) => (
             <div
               key={p.id}
               className="ui-card"
@@ -134,7 +169,8 @@ export const ProjectsScreen: React.FC<{
       </div>
     </div>
   </>
-);
+  );
+};
 
 export const FavouritesScreen: React.FC<{
   variants: ThemeVariantItem[];

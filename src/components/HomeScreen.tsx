@@ -63,7 +63,7 @@ interface Props {
   onSyncTemplates: () => void;
   onApplyAppUpdate: () => void;
   onResumeProject: (proj: NewsProjectState) => void;
-  onCreateQuick: (ratio: '16:9' | '9:16' | '1:1') => void;
+  onCreateQuick: (ratio: '16:9' | '9:16' | '1:1' | '4:5') => void;
   onToggleFavourite: (id: string) => void;
   onOpenTheme: (themeId: string, title: string) => void;
   onSelectVariant: (variant: ThemeVariantItem) => void;
@@ -262,6 +262,9 @@ export const HomeScreen: React.FC<Props> = ({
               <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('1:1')}>
                 1:1 Square
               </button>
+              <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('4:5')}>
+                4:5 Social
+              </button>
               <button
                 type="button"
                 className="hero-cta-ghost"
@@ -315,6 +318,23 @@ export const HomeScreen: React.FC<Props> = ({
               <X size={14} />
             </button>
           )}
+        </div>
+
+        {/* Quick Topic Chips + Format Filter */}
+        <div className="zone-strip" style={{ marginBottom: 8 }}>
+          {['Breaking', 'Shorts', 'Sports', 'Election', 'Market', 'Festivals', 'Hindi'].map((kw) => (
+            <button
+              key={kw}
+              type="button"
+              className={`ui-pill ${searchQuery.toLowerCase() === kw.toLowerCase() ? 'active' : ''}`}
+              style={{ flexShrink: 0, fontSize: 11, padding: '3px 10px', minHeight: 0 }}
+              onClick={() =>
+                setSearchQuery((curr) => (curr.toLowerCase() === kw.toLowerCase() ? '' : kw))
+              }
+            >
+              {kw}
+            </button>
+          ))}
         </div>
 
         {/* Format Quick Filter + Sync Info */}

@@ -746,6 +746,25 @@ export const EditorScreen: React.FC<Props> = ({
                 onChange((p) => ({ ...p, topBar: { ...p.topBar, text: e.target.value } }))
               }
             />
+            <div className="ui-pill-row" style={{ marginTop: 6 }}>
+              {[
+                'BREAKING NEWS • बड़ी खबर LIVE',
+                'EXCLUSIVE GROUND REPORT 24x7',
+                'TOP HEADLINES • इस वक्त की प्रमुख खबरें',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="ui-pill"
+                  style={{ fontSize: 10.5, padding: '3px 8px', minHeight: 0 }}
+                  onClick={() =>
+                    onChange((p) => ({ ...p, topBar: { ...p.topBar, text: preset } }))
+                  }
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="ui-grid-2">
             <div className="ui-field">
@@ -2199,7 +2218,7 @@ export const EditorScreen: React.FC<Props> = ({
               !project.pipMedia.url &&
               !project.introOutro?.introMediaUrl &&
               !project.introOutro?.outroMediaUrl ? (
-                <div className="studio-no-data-card">
+                  <div className="studio-no-data-card">
                   <Inbox size={44} strokeWidth={1.3} color="#cbd5e1" style={{ marginBottom: 8 }} />
                   <div style={{ fontSize: 15, fontWeight: 600, color: '#9ca3af', marginBottom: 10 }}>
                     No Data
@@ -2207,6 +2226,10 @@ export const EditorScreen: React.FC<Props> = ({
                   <p style={{ fontSize: 12, color: '#9ca3af', margin: '0 0 12px', maxWidth: 260 }}>
                     Tap <strong>+ Add Video</strong> or <strong>Quick pick file</strong> above, or tap any <strong>✎</strong> icon on the screen to edit headlines & tools.
                   </p>
+                  <label className="studio-pill-btn" style={{ cursor: 'pointer', color: '#5b21b6', borderColor: '#c4b5fd' }}>
+                    <ImageIcon size={13} /> + Multi-Photo Slideshow (2-8 Photos)
+                    <input type="file" accept="image/*" multiple hidden onChange={handleSlideshowUpload} />
+                  </label>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -4349,7 +4372,7 @@ export const EditorScreen: React.FC<Props> = ({
                 <X size={18} />
               </button>
             </div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="studio-action-purple"
@@ -4358,8 +4381,22 @@ export const EditorScreen: React.FC<Props> = ({
                   mainFileInputRef.current?.click();
                 }}
               >
-                <Upload size={14} /> Upload Video / Photo from Device
+                <Upload size={14} /> Upload Video / Photo
               </button>
+              <label className="studio-action-purple" style={{ cursor: 'pointer', background: '#4c1d95' }}>
+                <ImageIcon size={14} /> + Photo Slideshow
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    handleSlideshowUpload(e);
+                    setShowQuickPickModal(false);
+                    setActivePanel('clips');
+                  }}
+                />
+              </label>
             </div>
             <div className="step2-section-label" style={{ fontSize: 13 }}>
               Built-in Broadcast Scenes

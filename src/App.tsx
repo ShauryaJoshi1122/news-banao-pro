@@ -1673,7 +1673,11 @@ export default function App() {
                   playheadMsRef.current = 0;
                   const next = applyBrandDefaults(createProjectFromVariant());
                   const res =
-                    ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1080x1080' : '1280x720';
+                    ratio === '9:16' || ratio === '4:5'
+                      ? '720x1280'
+                      : ratio === '1:1'
+                        ? '1080x1080'
+                        : '1280x720';
                   next.resolution = res;
                   next.aspectRatio = ratio;
                   resetProjectDocument(next);

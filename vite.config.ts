@@ -31,6 +31,20 @@ export default defineConfig({
     __APP_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
   plugins: [react(), writeVersionManifest()],
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            return 'vendor-react';
+          }
+          if (id.includes('/src/templates/')) return 'studio-templates';
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

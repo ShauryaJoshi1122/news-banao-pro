@@ -34,6 +34,186 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: 
               ? '3px solid #f97316'
               : 'none';
 
+  const cz = item.customZones;
+
+  if (cz && item.frameOverlayUrl) {
+    return (
+      <div
+        className="layout-tile-screen"
+        style={{
+          background: item.previewBg,
+          border: frameBorder,
+          aspectRatio: cardHeight ? undefined : item.aspectRatio === '9:16' ? '10 / 13' : '16 / 10',
+          height: cardHeight,
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        {cz.mainMedia && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${cz.mainMedia.x}%`,
+              top: `${cz.mainMedia.y}%`,
+              width: `${cz.mainMedia.w}%`,
+              height: `${cz.mainMedia.h}%`,
+              background: '#0f172a',
+              overflow: 'hidden',
+              zIndex: 1,
+            }}
+          >
+            {mainImg && (
+              <img src={mainImg} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            )}
+          </div>
+        )}
+        {cz.pipMedia && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${cz.pipMedia.x}%`,
+              top: `${cz.pipMedia.y}%`,
+              width: `${cz.pipMedia.w}%`,
+              height: `${cz.pipMedia.h}%`,
+              background: '#1e293b',
+              overflow: 'hidden',
+              zIndex: 1,
+            }}
+          >
+            {(pipImg || mainImg) && (
+              <img src={pipImg ?? mainImg!} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            )}
+          </div>
+        )}
+        <img
+          src={item.frameOverlayUrl}
+          alt=""
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'fill',
+            pointerEvents: 'none',
+            zIndex: 2,
+          }}
+        />
+        {cz.storyPanel && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${cz.storyPanel.x}%`,
+              top: `${cz.storyPanel.y}%`,
+              width: `${cz.storyPanel.w}%`,
+              height: `${cz.storyPanel.h}%`,
+              background: `linear-gradient(135deg, ${item.accentColor}, #7f1d1d)`,
+              color: '#ffffff',
+              padding: 3,
+              fontSize: 4.8,
+              lineHeight: 1.25,
+              overflow: 'hidden',
+              zIndex: 3,
+            }}
+          >
+            {(item.storyBody || 'Breaking story report...').slice(0, 110)}
+          </div>
+        )}
+        {cz.topBar && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${cz.topBar.x}%`,
+              top: `${cz.topBar.y}%`,
+              width: `${cz.topBar.w}%`,
+              height: `${cz.topBar.h}%`,
+              display: 'flex',
+              alignItems: 'center',
+              padding: '0 4px',
+              color: '#ffffff',
+              fontSize: 5.5,
+              fontWeight: 900,
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              zIndex: 3,
+            }}
+          >
+            {item.topHeadline}
+          </div>
+        )}
+        {cz.lowerHeadline && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${cz.lowerHeadline.x}%`,
+              top: `${cz.lowerHeadline.y}%`,
+              width: `${cz.lowerHeadline.w}%`,
+              height: `${cz.lowerHeadline.h}%`,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: '0 4px',
+              color: item.accentColor === '#ca8a04' ? '#111827' : '#ffffff',
+              fontSize: 5.5,
+              fontWeight: 800,
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              zIndex: 3,
+            }}
+          >
+            <span style={{ background: item.accentColor, color: '#fff', padding: '1px 3px', fontSize: 4.8, borderRadius: 2 }}>
+              {item.badgeLabel ?? 'BREAKING'}
+            </span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.bottomHeadline}</span>
+          </div>
+        )}
+        {(cz.customStickers ?? []).map((st) => (
+          <img
+            key={st.id}
+            src={st.imageUrl}
+            alt=""
+            style={{
+              position: 'absolute',
+              left: `${st.box.x}%`,
+              top: `${st.box.y}%`,
+              width: `${st.box.w}%`,
+              height: `${st.box.h}%`,
+              objectFit: 'contain',
+              pointerEvents: 'none',
+              zIndex: 4,
+            }}
+          />
+        ))}
+        {(cz.customTexts ?? []).map((ct) => (
+          <div
+            key={ct.id}
+            style={{
+              position: 'absolute',
+              left: `${ct.box.x}%`,
+              top: `${ct.box.y}%`,
+              width: `${ct.box.w}%`,
+              height: `${ct.box.h}%`,
+              background: ct.bgColor === 'transparent' ? 'transparent' : ct.bgColor,
+              color: ct.color,
+              fontSize: 5.2,
+              fontWeight: ct.bold === false ? 600 : 800,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: ct.align === 'left' ? 'flex-start' : ct.align === 'right' ? 'flex-end' : 'center',
+              borderRadius: 2,
+              padding: '0 2px',
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+              zIndex: 5,
+            }}
+          >
+            {ct.text}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div
       className="layout-tile-screen"

@@ -12,7 +12,17 @@ export type SceneKey =
   | 'devotional-temple'
   | 'tech-ai'
   | 'podcast-studio'
-  | 'crime-alert';
+  | 'crime-alert'
+  | 'god-ganesha'
+  | 'god-shiva'
+  | 'god-hanuman'
+  | 'god-durga'
+  | 'god-krishna'
+  | 'god-ram-darbar'
+  | 'god-lakshmi'
+  | 'god-sai-baba'
+  | 'astrology-rashifal'
+  | 'real-estate';
 
 function svgUri(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
@@ -105,26 +115,7 @@ export const STOCK_SCENES: Record<SceneKey, string> = {
     </svg>
   `),
 
-  'cricket-stadium': svgUri(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
-      <defs>
-        <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#041226"/><stop offset="60%" stop-color="#0b2d52"/><stop offset="100%" stop-color="#14532d"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="450" fill="url(#night)"/>
-      <!-- Stadium lights -->
-      <circle cx="150" cy="80" r="65" fill="#fef08a" opacity="0.22"/><circle cx="150" cy="80" r="18" fill="#fef9c3"/>
-      <circle cx="650" cy="80" r="65" fill="#fef08a" opacity="0.22"/><circle cx="650" cy="80" r="18" fill="#fef9c3"/>
-      <!-- Turf -->
-      <ellipse cx="400" cy="390" rx="460" ry="150" fill="#15803d"/>
-      <ellipse cx="400" cy="395" rx="340" ry="95" fill="#16a34a"/>
-      <polygon points="355,270 445,270 490,450 310,450" fill="#d6b683"/>
-      <!-- Stumps -->
-      <rect x="387" y="242" width="4" height="32" fill="#facc15"/><rect x="398" y="242" width="4" height="32" fill="#facc15"/><rect x="409" y="242" width="4" height="32" fill="#facc15"/>
-      <circle cx="520" cy="185" r="14" fill="#dc2626"/>
-    </svg>
-  `),
+  'cricket-stadium': './scenes/cricket-live.jpg',
 
   'weather-radar': svgUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
@@ -176,19 +167,7 @@ export const STOCK_SCENES: Record<SceneKey, string> = {
     </svg>
   `),
 
-  'festive-diwali': svgUri(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
-      <rect width="800" height="450" fill="#2e1065"/>
-      <circle cx="180" cy="120" r="80" fill="#f59e0b" opacity="0.22"/><circle cx="620" cy="100" r="95" fill="#ec4899" opacity="0.22"/>
-      <!-- Diyas -->
-      <ellipse cx="240" cy="340" rx="58" ry="20" fill="#b45309"/>
-      <path d="M240 265 C262 292, 260 322, 240 328 C220 322, 218 292, 240 265 Z" fill="#fde047"/>
-      <ellipse cx="400" cy="355" rx="72" ry="24" fill="#d97706"/>
-      <path d="M400 260 C428 295, 425 335, 400 342 C375 335, 372 295, 400 260 Z" fill="#fef08a"/>
-      <ellipse cx="560" cy="340" rx="58" ry="20" fill="#b45309"/>
-      <path d="M560 265 C582 292, 580 322, 560 328 C540 322, 538 292, 560 265 Z" fill="#fde047"/>
-    </svg>
-  `),
+  'festive-diwali': './scenes/festival-diyas.jpg',
 
   'festive-holi': svgUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
@@ -211,20 +190,17 @@ export const STOCK_SCENES: Record<SceneKey, string> = {
     </svg>
   `),
 
-  'devotional-temple': svgUri(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
-      <defs>
-        <linearGradient id="dbg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#7c2d12"/><stop offset="60%" stop-color="#d97706"/><stop offset="100%" stop-color="#451a03"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="450" fill="url(#dbg)"/>
-      <circle cx="400" cy="200" r="120" fill="#fef08a" opacity="0.3"/>
-      <polygon points="400,65 320,220 480,220" fill="#f59e0b"/>
-      <rect x="300" y="220" width="200" height="170" fill="#92400e"/>
-      <path d="M365 390 L365 290 C365 260, 435 260, 435 290 L435 390 Z" fill="#fef3c7"/>
-    </svg>
-  `),
+  'devotional-temple': './scenes/god-ram-darbar.jpg',
+  'god-ganesha': './scenes/god-ganesha.jpg',
+  'god-shiva': './scenes/god-shiva.jpg',
+  'god-hanuman': './scenes/god-hanuman.jpg',
+  'god-durga': './scenes/god-durga.jpg',
+  'god-krishna': './scenes/god-krishna.jpg',
+  'god-ram-darbar': './scenes/god-ram-darbar.jpg',
+  'god-lakshmi': './scenes/god-lakshmi.jpg',
+  'god-sai-baba': './scenes/god-sai-baba.jpg',
+  'astrology-rashifal': './scenes/astrology-rashifal.jpg',
+  'real-estate': './scenes/real-estate.jpg',
 
   'tech-ai': svgUri(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">

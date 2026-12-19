@@ -584,8 +584,9 @@ export const ThemeDetailScreen: React.FC<Props> = ({
   onSelectVariant,
 }) => {
   const [ratioFilter, setRatioFilter] = useState<'ALL' | AspectRatio>('ALL');
-  const items = variants.filter((v) => v.themeId === themeId);
-  const baseList = items.length > 0 ? items : variants;
+  const catMatched = variants.filter((v) => v.category.toLowerCase() === title.toLowerCase());
+  const themeMatched = variants.filter((v) => v.themeId === themeId);
+  const baseList = catMatched.length > 0 ? catMatched : themeMatched;
   const displayList =
     ratioFilter === 'ALL' ? baseList : baseList.filter((v) => v.aspectRatio === ratioFilter);
 

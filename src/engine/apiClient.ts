@@ -72,12 +72,30 @@ async function reqJson<T>(path: string, opts: RequestInit = {}, token?: string |
     ...((opts.headers as Record<string, string>) || {}),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${base}${path}`, { ...opts, headers });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Server error (${res.status})`);
+
+  let lastErr: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(`${base}${path}`, { ...opts, headers });
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 450));
+        continue;
+      }
+      const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || `Server error (${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error('Network error');
+      if (attempt === 0 && /network|fetch|502|503|504/i.test(lastErr.message)) {
+        await new Promise((r) => setTimeout(r, 450));
+        continue;
+      }
+      throw lastErr;
+    }
   }
-  return data;
+  throw lastErr || new Error('Server error');
 }
 
 export async function fetchBootstrap(): Promise<{ appConfig: RemoteAppConfig } | null> {

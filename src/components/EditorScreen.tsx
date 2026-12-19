@@ -43,6 +43,7 @@ import {
   X,
 } from 'lucide-react';
 import { getCanvasLayoutBoxes, getSequenceTotalSeconds, hitTestCanvas } from '../engine/canvasRenderer';
+import { detectTemplateZonesFromImage } from '../engine/zoneDetector';
 import {
   COLOR_THEMES,
   NEWS_CATEGORIES,
@@ -55,6 +56,7 @@ import { STOCK_SCENES } from '../templates/stockScenes';
 import {
   BgmType,
   CustomFrameItem,
+  CustomZoneLayout,
   EditableTarget,
   EditorTool,
   LayoutVariant,
@@ -68,6 +70,7 @@ import {
   ThemeVariantItem,
 } from '../types';
 import { StepThemePicker } from './StepThemePicker';
+import { ZoneCheckModal } from './ZoneCheckModal';
 
 interface Props {
   project: NewsProjectState;
@@ -185,6 +188,10 @@ export const EditorScreen: React.FC<Props> = ({
   const [activePanel, setActivePanel] = useState<'clips' | EditorTool>('clips');
   const [activeTool, setActiveTool] = useState<EditorTool>('sticker');
   const [showQuickPickModal, setShowQuickPickModal] = useState(false);
+  const [zoneVerifyState, setZoneVerifyState] = useState<{
+    frameUrl: string;
+    initialZones: CustomZoneLayout;
+  } | null>(null);
   const [selectedPresetToAppend, setSelectedPresetToAppend] = useState<string>(
     THEME_VARIANTS[0]?.id || ''
   );
@@ -433,6 +440,8 @@ export const EditorScreen: React.FC<Props> = ({
         name: v.title,
         themeId: v.themeId,
         layoutVariant: v.layoutVariant,
+        frameOverlayUrl: v.frameOverlayUrl ?? null,
+        customZones: v.customZones ?? null,
         frameStyle: v.frameStyle ?? p.frameStyle,
         topBar: {
           ...p.topBar,
@@ -1699,9 +1708,17 @@ export const EditorScreen: React.FC<Props> = ({
               },
             }))
           }
-          onApplyCustomFrame={(url) => {
-            onChange((p) => ({ ...p, frameOverlayUrl: url }));
-            setStudioStep('step1');
+          onApplyCustomFrame={(url, zones) => {
+            if (zones) {
+              onChange((p) => ({ ...p, frameOverlayUrl: url, customZones: zones }));
+              setStudioStep('step1');
+            } else {
+              void detectTemplateZonesFromImage(url).then(({ zones: detected }) => {
+                onChange((p) => ({ ...p, frameOverlayUrl: url, customZones: detected }));
+                setZoneVerifyState({ frameUrl: url, initialZones: detected });
+                setStudioStep('step1');
+              });
+            }
           }}
         />
       ) : (
@@ -4310,26 +4327,59 @@ export const EditorScreen: React.FC<Props> = ({
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <label className="ui-btn" style={{ cursor: 'pointer' }}>
-                  <ImageIcon size={14} /> Upload Custom PNG Frame
+                  <ImageIcon size={14} /> Upload Custom Frame (Auto-Detect)
                   <input
                     type="file"
-                    accept="image/png,image/*"
+                    accept="image/*"
                     hidden
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      onChange((p) => ({ ...p, frameOverlayUrl: URL.createObjectURL(f) }));
+                      void detectTemplateZonesFromImage(f).then(({ zones, dataUrl }) => {
+                        onChange((p) => ({
+                          ...p,
+                          frameOverlayUrl: dataUrl,
+                          customZones: zones,
+                        }));
+                        setZoneVerifyState({ frameUrl: dataUrl, initialZones: zones });
+                      });
                     }}
                   />
                 </label>
                 {project.frameOverlayUrl && (
-                  <button
-                    type="button"
-                    className="ui-btn"
-                    onClick={() => onChange((p) => ({ ...p, frameOverlayUrl: null }))}
-                  >
-                    Clear PNG Frame
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="ui-btn primary"
+                      style={{ background: '#6d28d9' }}
+                      onClick={() => {
+                        if (project.customZones) {
+                          setZoneVerifyState({
+                            frameUrl: project.frameOverlayUrl!,
+                            initialZones: project.customZones,
+                          });
+                        } else {
+                          void detectTemplateZonesFromImage(project.frameOverlayUrl!).then(({ zones }) => {
+                            setZoneVerifyState({
+                              frameUrl: project.frameOverlayUrl!,
+                              initialZones: zones,
+                            });
+                          });
+                        }
+                      }}
+                    >
+                      <Sparkles size={14} /> Check / Adjust Zones
+                    </button>
+                    <button
+                      type="button"
+                      className="ui-btn"
+                      onClick={() =>
+                        onChange((p) => ({ ...p, frameOverlayUrl: null, customZones: null }))
+                      }
+                    >
+                      Clear Frame
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -4782,6 +4832,22 @@ export const EditorScreen: React.FC<Props> = ({
             )}
           </div>
         </div>
+      )}
+      {zoneVerifyState && (
+        <ZoneCheckModal
+          title="Auto-Detected Template Zones — Please Check"
+          frameUrl={zoneVerifyState.frameUrl}
+          initialZones={zoneVerifyState.initialZones}
+          onConfirm={(verifiedZones) => {
+            onChange((p) => ({
+              ...p,
+              frameOverlayUrl: zoneVerifyState.frameUrl,
+              customZones: verifiedZones,
+            }));
+            setZoneVerifyState(null);
+          }}
+          onCancel={() => setZoneVerifyState(null)}
+        />
       )}
     </>
   );

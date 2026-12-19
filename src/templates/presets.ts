@@ -1091,7 +1091,8 @@ export function createProjectFromVariant(variant?: ThemeVariantItem): NewsProjec
       imageY: 22,
       imageScale: 14,
     },
-    frameOverlayUrl: null,
+    frameOverlayUrl: v.frameOverlayUrl ?? null,
+    customZones: v.customZones ?? null,
     frameStyle: v.frameStyle ?? 'none',
     videoFilter: {
       preset: 'none',

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Crown, FileText, Film, Heart, Sparkles, Star } from 'lucide-react';
-import { CustomFrameItem, NewsCategory, ThemeVariantItem } from '../types';
+import { CustomFrameItem, CustomZoneLayout, NewsCategory, ThemeVariantItem } from '../types';
 
 const RECENT_THEMES_KEY = 'samachar-banao-recent-themes-v1';
 
@@ -15,7 +15,7 @@ interface Props {
   onSelectTemplate: (variant: ThemeVariantItem) => void;
   onAddIntroVideo: (file: File) => void;
   onClearIntro: () => void;
-  onApplyCustomFrame: (url: string) => void;
+  onApplyCustomFrame: (url: string, zones?: CustomZoneLayout | null) => void;
 }
 
 function loadRecentThemeIds(): string[] {
@@ -360,7 +360,7 @@ export const StepThemePicker: React.FC<Props> = ({
                   type="button"
                   className="step2-tpl-card"
                   style={{ padding: 6, cursor: 'pointer', textAlign: 'left' }}
-                  onClick={() => onApplyCustomFrame(fr.url)}
+                  onClick={() => onApplyCustomFrame(fr.url, fr.customZones)}
                 >
                   <img
                     src={fr.url}

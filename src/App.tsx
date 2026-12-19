@@ -6,6 +6,7 @@ import { FavouritesScreen, MyFramesScreen, ProjectsScreen } from './components/L
 import { LoginScreen } from './components/LoginScreen';
 import { RenderScreen } from './components/RenderScreen';
 import { ThemeDetailScreen } from './components/ThemeDetailScreen';
+import { ZoneCheckModal } from './components/ZoneCheckModal';
 import {
   AppUser,
   fetchBootstrap,
@@ -18,6 +19,10 @@ import {
 } from './engine/apiClient';
 import { BroadcastAudioMixer } from './engine/audioMixer';
 import { RenderMediaSources, renderNewsFrame } from './engine/canvasRenderer';
+import {
+  buildChromaCutoutFrameCanvas,
+  detectTemplateZonesFromImage,
+} from './engine/zoneDetector';
 import {
   applyAppUpdate,
   checkForAppUpdate,
@@ -33,7 +38,14 @@ import {
   createProjectFromVariant,
   RESOLUTION_MAP,
 } from './templates/presets';
-import { AppScreen, CustomFrameItem, EditableTarget, NewsProjectState, ThemeVariantItem } from './types';
+import {
+  AppScreen,
+  CustomFrameItem,
+  CustomZoneLayout,
+  EditableTarget,
+  NewsProjectState,
+  ThemeVariantItem,
+} from './types';
 
 export interface RenderHistoryItem {
   id: string;
@@ -181,6 +193,12 @@ export default function App() {
   const [avgFrameMs, setAvgFrameMs] = useState(0);
   const [lastRenderTookSec, setLastRenderTookSec] = useState<number | null>(null);
   const [renderHistory, setRenderHistory] = useState<RenderHistoryItem[]>([]);
+  const [pendingZoneCheck, setPendingZoneCheck] = useState<{
+    title: string;
+    frameUrl: string;
+    initialZones: CustomZoneLayout;
+    onApply: (zones: CustomZoneLayout) => void;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const exportOverrideDimsRef = useRef<{ width: number; height: number } | null>(null);
@@ -200,7 +218,7 @@ export default function App() {
   const slideshowImagesRef = useRef<HTMLImageElement[]>([]);
   const pipImageRef = useRef<HTMLImageElement | null>(null);
   const logoImageRef = useRef<HTMLImageElement | null>(null);
-  const frameImageRef = useRef<HTMLImageElement | null>(null);
+  const frameImageRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(null);
   const stickerImageRef = useRef<HTMLImageElement | null>(null);
   const introImageRef = useRef<HTMLImageElement | null>(null);
   const outroImageRef = useRef<HTMLImageElement | null>(null);
@@ -522,14 +540,21 @@ export default function App() {
   useEffect(() => {
     if (project.frameOverlayUrl) {
       const img = new Image();
-      img.src = project.frameOverlayUrl;
+      if (project.frameOverlayUrl.startsWith('http')) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => {
-        frameImageRef.current = img;
+        if (project.customZones?.chromaGreenCutout) {
+          frameImageRef.current = buildChromaCutoutFrameCanvas(img);
+        } else {
+          frameImageRef.current = img;
+        }
       };
+      img.src = project.frameOverlayUrl;
     } else {
       frameImageRef.current = null;
     }
-  }, [project.frameOverlayUrl]);
+  }, [project.frameOverlayUrl, project.customZones?.chromaGreenCutout]);
 
   useEffect(() => {
     if (project.watermark.imageUrl) {
@@ -1736,18 +1761,35 @@ export default function App() {
               <MyFramesScreen
                 frames={customFrames}
                 onUploadFrame={(file) => {
-                  const item: CustomFrameItem = {
-                    id: `fr-${Date.now()}`,
-                    name: file.name,
-                    url: URL.createObjectURL(file),
-                    createdAt: Date.now(),
-                  };
-                  setCustomFrames((prev) => [item, ...prev]);
-                  showToast('Frame uploaded');
+                  void (async () => {
+                    const { zones, dataUrl } = await detectTemplateZonesFromImage(file);
+                    const id = `fr-${Date.now()}`;
+                    const item: CustomFrameItem = {
+                      id,
+                      name: file.name,
+                      url: dataUrl,
+                      customZones: zones,
+                      createdAt: Date.now(),
+                    };
+                    setCustomFrames((prev) => [item, ...prev]);
+                    setPendingZoneCheck({
+                      title: `Verify Detected Zones — ${file.name}`,
+                      frameUrl: dataUrl,
+                      initialZones: zones,
+                      onApply: (verifiedZones) => {
+                        setCustomFrames((prev) =>
+                          prev.map((f) => (f.id === id ? { ...f, customZones: verifiedZones } : f))
+                        );
+                        setPendingZoneCheck(null);
+                        showToast('Custom frame zones verified & saved!');
+                      },
+                    });
+                  })();
                 }}
                 onUseFrame={(fr) => {
                   const next = applyBrandDefaults(createProjectFromVariant());
                   next.frameOverlayUrl = fr.url;
+                  next.customZones = fr.customZones ?? null;
                   resetProjectDocument(next);
                   setScreen('editor');
                 }}
@@ -2281,6 +2323,16 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {pendingZoneCheck && (
+        <ZoneCheckModal
+          title={pendingZoneCheck.title}
+          frameUrl={pendingZoneCheck.frameUrl}
+          initialZones={pendingZoneCheck.initialZones}
+          onConfirm={pendingZoneCheck.onApply}
+          onCancel={() => setPendingZoneCheck(null)}
+        />
       )}
 
       {toast && <div className="toast-pill">{toast}</div>}

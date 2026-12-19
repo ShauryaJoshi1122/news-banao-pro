@@ -41,6 +41,24 @@ export type AppScreen =
 
 export type EditorTool = 'bgm' | 'voice' | 'logo' | 'scroll' | 'lband' | 'sticker' | 'frame';
 
+export interface PercentBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CustomZoneLayout {
+  detectionMethod: 'auto-alpha' | 'auto-green' | 'auto-dark' | 'auto-fallback' | 'manual';
+  verified: boolean;
+  chromaGreenCutout?: boolean;
+  mainMedia?: PercentBox | null;
+  pipMedia?: PercentBox | null;
+  topBar?: PercentBox | null;
+  lowerHeadline?: PercentBox | null;
+  ticker?: PercentBox | null;
+}
+
 export type EditableTarget =
   | { kind: 'top-bar' }
   | { kind: 'logo' }
@@ -196,6 +214,7 @@ export interface NewsProjectState {
   };
 
   frameOverlayUrl: string | null;
+  customZones?: CustomZoneLayout | null;
   frameStyle:
     | 'none'
     | 'gold-festive'
@@ -304,6 +323,8 @@ export interface ThemeVariantItem {
   leftCaption?: string;
   rightCaption?: string;
   frameStyle?: NewsProjectState['frameStyle'];
+  frameOverlayUrl?: string | null;
+  customZones?: CustomZoneLayout | null;
   sceneKey?: SceneKey;
   pipSceneKey?: SceneKey;
   infoWidget?: { enabled: boolean; label: string; value: string; bgColor: string };
@@ -315,5 +336,6 @@ export interface CustomFrameItem {
   id: string;
   name: string;
   url: string;
+  customZones?: CustomZoneLayout | null;
   createdAt: number;
 }

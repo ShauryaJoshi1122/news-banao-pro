@@ -1,5 +1,5 @@
 import { RESOLUTION_MAP } from '../templates/presets';
-import { ChromaKeyConfig, EditableTarget, MediaFitMode, NewsProjectState } from '../types';
+import { ChromaKeyConfig, EditableTarget, MediaFitMode, NewsProjectState, PercentBox } from '../types';
 
 export interface RenderMediaSources {
   mainImage: HTMLImageElement | null;
@@ -8,7 +8,7 @@ export interface RenderMediaSources {
   pipImage: HTMLImageElement | null;
   pipVideo: HTMLVideoElement | null;
   logoImage: HTMLImageElement | null;
-  frameImage: HTMLImageElement | null;
+  frameImage: HTMLImageElement | HTMLCanvasElement | null;
   stickerImage: HTMLImageElement | null;
   introImage?: HTMLImageElement | null;
   introVideo?: HTMLVideoElement | null;
@@ -92,7 +92,7 @@ let overlayCacheKey = '';
 let overlayCacheCanvas: HTMLCanvasElement | null = null;
 let overlayCacheCtx: CanvasRenderingContext2D | null = null;
 let lastOverlayLogoRef: HTMLImageElement | null = null;
-let lastOverlayFrameRef: HTMLImageElement | null = null;
+let lastOverlayFrameRef: HTMLImageElement | HTMLCanvasElement | null = null;
 let lastOverlayStickerRef: HTMLImageElement | null = null;
 let lastOverlayTopBarRef: NewsProjectState['topBar'] | null = null;
 let lastOverlayChannelRef: NewsProjectState['channel'] | null = null;
@@ -101,6 +101,7 @@ let lastOverlayLBandRef: NewsProjectState['lBand'] | null = null;
 let lastOverlayWatermarkRef: NewsProjectState['watermark'] | null = null;
 let lastOverlayTextLayersRef: NewsProjectState['textLayers'] | null = null;
 let lastOverlayInfoWidgetRef: NewsProjectState['infoWidget'] | null = null;
+let lastOverlayCustomZonesRef: NewsProjectState['customZones'] | undefined = undefined;
 let overlaySeqVersion = 0;
 
 function isOverlayCacheValid(
@@ -121,7 +122,8 @@ function isOverlayCacheValid(
     lastOverlayLBandRef === project.lBand &&
     lastOverlayWatermarkRef === project.watermark &&
     lastOverlayTextLayersRef === project.textLayers &&
-    lastOverlayInfoWidgetRef === project.infoWidget
+    lastOverlayInfoWidgetRef === project.infoWidget &&
+    lastOverlayCustomZonesRef === project.customZones
   ) {
     return true;
   }
@@ -136,6 +138,7 @@ function isOverlayCacheValid(
   lastOverlayWatermarkRef = project.watermark;
   lastOverlayTextLayersRef = project.textLayers;
   lastOverlayInfoWidgetRef = project.infoWidget;
+  lastOverlayCustomZonesRef = project.customZones;
   return false;
 }
 
@@ -334,6 +337,38 @@ export function getCanvasLayoutBoxes(
       py = Math.round((project.pipMedia.y / 100) * (H - pipH - tickerH));
     }
     pipMedia = { x: px, y: py, w: pipW, h: pipH };
+  }
+
+  const pctToRect = (b: PercentBox): RectBox => ({
+    x: Math.round((b.x / 100) * W),
+    y: Math.round((b.y / 100) * H),
+    w: Math.max(16, Math.round((b.w / 100) * W)),
+    h: Math.max(16, Math.round((b.h / 100) * H)),
+  });
+
+  const cz = project.customZones;
+  if (cz) {
+    const cMain = cz.mainMedia ? pctToRect(cz.mainMedia) : mainMedia;
+    const cPip = cz.pipMedia ? pctToRect(cz.pipMedia) : pipMedia;
+    const cTop = project.topBar.enabled && cz.topBar ? pctToRect(cz.topBar) : topBar;
+    const cHead = project.headline.enabled && cz.lowerHeadline ? pctToRect(cz.lowerHeadline) : lowerHeadline;
+    const cTick = project.ticker.enabled && cz.ticker ? pctToRect(cz.ticker) : ticker;
+    return {
+      W,
+      H,
+      framePad,
+      topBar: cTop,
+      logo,
+      liveBadge,
+      infoWidget,
+      mainMedia: cMain,
+      pipMedia: cPip,
+      storyPanel,
+      dualCaptions,
+      lowerHeadline: cHead,
+      ticker: cTick,
+      lBand,
+    };
   }
 
   return {
@@ -1201,6 +1236,16 @@ export function renderNewsFrame(
     const octx = overlayCacheCtx;
     octx.clearRect(0, 0, W, H);
 
+    // If template defines custom auto-detected zones, draw frameImage first so text bars sit crisply over it
+    const frameHasDim =
+      sources.frameImage &&
+      (sources.frameImage instanceof HTMLImageElement
+        ? sources.frameImage.naturalWidth > 0
+        : sources.frameImage.width > 0);
+    if (project.customZones && frameHasDim && sources.frameImage) {
+      octx.drawImage(sources.frameImage, 0, 0, W, H);
+    }
+
     // 2. Story Panel Box (Cached statically)
     if (boxes.storyPanel) {
       drawStoryPanel(octx, boxes.storyPanel, project);
@@ -1450,7 +1495,12 @@ export function renderNewsFrame(
 
     // 9. Decorative Frame & Custom PNG Overlay
     drawDecorativeFrame(octx, W, H, project.frameStyle);
-    if (sources.frameImage && sources.frameImage.naturalWidth > 0) {
+    const frameOk =
+      sources.frameImage &&
+      (sources.frameImage instanceof HTMLImageElement
+        ? sources.frameImage.naturalWidth > 0
+        : sources.frameImage.width > 0);
+    if (!project.customZones && frameOk && sources.frameImage) {
       octx.drawImage(sources.frameImage, 0, 0, W, H);
     }
 

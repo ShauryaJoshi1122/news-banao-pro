@@ -35,6 +35,16 @@ import {
 } from './templates/presets';
 import { AppScreen, CustomFrameItem, EditableTarget, NewsProjectState, ThemeVariantItem } from './types';
 
+export interface RenderHistoryItem {
+  id: string;
+  url: string;
+  ext: string;
+  sizeBytes: number;
+  tookSec: number;
+  resolution: string;
+  createdAt: number;
+}
+
 const PROJECTS_KEY = 'news-banno-projects-v2';
 const FAVS_KEY = 'news-banno-favs-v2';
 const BRAND_DEFAULTS_KEY = 'news-banno-brand-v1';
@@ -100,7 +110,18 @@ export default function App() {
     title: 'Theme-41',
   });
 
-  const [project, setProject] = useState<NewsProjectState>(() => createProjectFromVariant());
+  const [docState, setDocState] = useState<{
+    project: NewsProjectState;
+    past: NewsProjectState[];
+    future: NewsProjectState[];
+  }>(() => ({
+    project: createProjectFromVariant(),
+    past: [],
+    future: [],
+  }));
+  const project = docState.project;
+  const historyPast = docState.past;
+  const historyFuture = docState.future;
   const [savedProjects, setSavedProjects] = useState<NewsProjectState[]>(() => {
     try {
       const raw = localStorage.getItem(PROJECTS_KEY);
@@ -148,9 +169,6 @@ export default function App() {
   const [applyBrandToCurrent, setApplyBrandToCurrent] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [historyPast, setHistoryPast] = useState<NewsProjectState[]>([]);
-  const [historyFuture, setHistoryFuture] = useState<NewsProjectState[]>([]);
-
   const [isExporting, setIsExporting] = useState(false);
   const [isFinalizingExport, setIsFinalizingExport] = useState(false);
   const [exportSeconds, setExportSeconds] = useState(0);
@@ -162,6 +180,7 @@ export default function App() {
   const [renderFps, setRenderFps] = useState(0);
   const [avgFrameMs, setAvgFrameMs] = useState(0);
   const [lastRenderTookSec, setLastRenderTookSec] = useState<number | null>(null);
+  const [renderHistory, setRenderHistory] = useState<RenderHistoryItem[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const exportOverrideDimsRef = useRef<{ width: number; height: number } | null>(null);
@@ -193,6 +212,9 @@ export default function App() {
   const playheadMsRef = useRef<number>(0);
   const lastFrameAtRef = useRef<number>(performance.now());
   const exportedUrlRef = useRef<string | null>(null);
+  const isPopNavRef = useRef<boolean>(false);
+  const screenRef = useRef<AppScreen>(screen);
+  screenRef.current = screen;
   const renderLoopStateRef = useRef({
     project,
     authPlan: authUser?.plan,
@@ -344,7 +366,10 @@ export default function App() {
         localStorage.setItem(BRAND_DEFAULTS_KEY, JSON.stringify(toSave));
         setBrandDraft(toSave);
         if (updateActiveProject) {
-          setProject((p) => ({ ...p, channel: { ...p.channel, ...toSave } }));
+          setDocState((s) => ({
+            ...s,
+            project: { ...s.project, channel: { ...s.project.channel, ...toSave } },
+          }));
         }
         showToast('Default channel logo & name saved!');
       } catch {
@@ -392,41 +417,53 @@ export default function App() {
     reader.readAsText(file);
   };
 
+  const resetProjectDocument = useCallback((nextProject: NewsProjectState) => {
+    setDocState({
+      project: nextProject,
+      past: [],
+      future: [],
+    });
+  }, []);
+
   const updateProject = useCallback(
     (updater: (prev: NewsProjectState) => NewsProjectState) => {
-      setProject((prev) => {
-        const next = updater(prev);
-        if (next === prev) return prev;
-        setHistoryPast((past) => [...past.slice(-24), prev]);
-        setHistoryFuture([]);
-        return next;
+      setDocState((s) => {
+        const next = updater(s.project);
+        if (next === s.project) return s;
+        return {
+          project: next,
+          past: [...s.past.slice(-39), s.project],
+          future: [],
+        };
       });
     },
     []
   );
 
   const handleUndo = useCallback(() => {
-    setHistoryPast((past) => {
-      if (past.length === 0) return past;
-      const previous = past[past.length - 1];
-      setProject((curr) => {
-        setHistoryFuture((fut) => [curr, ...fut.slice(0, 24)]);
-        return previous;
-      });
-      return past.slice(0, -1);
+    setDocState((s) => {
+      if (s.past.length === 0) return s;
+      const previous = s.past[s.past.length - 1];
+      return {
+        project: previous,
+        past: s.past.slice(0, -1),
+        future: [s.project, ...s.future.slice(0, 39)],
+      };
     });
+    setSelectedTarget(null);
   }, []);
 
   const handleRedo = useCallback(() => {
-    setHistoryFuture((fut) => {
-      if (fut.length === 0) return fut;
-      const nextProj = fut[0];
-      setProject((curr) => {
-        setHistoryPast((past) => [...past.slice(-24), curr]);
-        return nextProj;
-      });
-      return fut.slice(1);
+    setDocState((s) => {
+      if (s.future.length === 0) return s;
+      const nextProj = s.future[0];
+      return {
+        project: nextProj,
+        past: [...s.past.slice(-39), s.project],
+        future: s.future.slice(1),
+      };
     });
+    setSelectedTarget(null);
   }, []);
 
   // Load image assets
@@ -845,13 +882,11 @@ export default function App() {
   const handleOpenSavedProject = useCallback(
     (p: NewsProjectState) => {
       playheadMsRef.current = 0;
-      setProject(hydrateProject(p));
-      setHistoryPast([]);
-      setHistoryFuture([]);
+      resetProjectDocument(hydrateProject(p));
       setSelectedTarget(null);
       setScreen('editor');
     },
-    [hydrateProject]
+    [hydrateProject, resetProjectDocument]
   );
 
   const handleToggleFavourite = (id: string) => {
@@ -874,9 +909,7 @@ export default function App() {
       next.audio.ttsScript = catSample.bottom;
     }
     playheadMsRef.current = 0;
-    setProject(next);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    resetProjectDocument(next);
     setSelectedTarget(null);
     setElapsedSeconds(0);
     setIsPlaying(true);
@@ -960,7 +993,7 @@ export default function App() {
         void pipVideoRef.current.play();
       }
       setCameraActive(true);
-      setProject((p) => ({
+      updateProject((p) => ({
         ...p,
         pipMedia: {
           ...p.pipMedia,
@@ -1159,10 +1192,6 @@ export default function App() {
           Math.round((performance.now() - renderStartedAtRef.current) / 1000)
         );
         setLastRenderTookSec(elapsedWall);
-        if (exportedUrlRef.current) {
-          URL.revokeObjectURL(exportedUrlRef.current);
-          exportedUrlRef.current = null;
-        }
         const blob = new Blob(exportChunksRef.current, { type: chosen.mime || 'video/webm' });
         const url = URL.createObjectURL(blob);
         exportedUrlRef.current = url;
@@ -1170,6 +1199,30 @@ export default function App() {
         setExportedUrl(url);
         setExportedExt(chosen.ext);
         setExportedSizeBytes(blob.size);
+        setRenderHistory((prev) => {
+          const item: RenderHistoryItem = {
+            id: `rnd-${Date.now()}`,
+            url,
+            ext: chosen.ext,
+            sizeBytes: blob.size,
+            tookSec: elapsedWall,
+            resolution: `${targetW}×${targetH}`,
+            createdAt: Date.now(),
+          };
+          const kept = [item, ...prev].slice(0, 5);
+          prev.slice(4).forEach((old) => URL.revokeObjectURL(old.url));
+          return kept;
+        });
+        setSavedProjects((prev) => {
+          const updatedDraft = { ...renderLoopStateRef.current.project, updatedAt: Date.now() };
+          const nextList = [updatedDraft, ...prev.filter((p) => p.id !== updatedDraft.id)].slice(0, 30);
+          try {
+            localStorage.setItem(PROJECTS_KEY, JSON.stringify(nextList));
+          } catch {
+            // ignore storage limit
+          }
+          return nextList;
+        });
         if (authToken) {
           void reportUserActivity(authToken, 'video_exported', `Exported ${project.name}`);
         }
@@ -1265,6 +1318,53 @@ export default function App() {
       showToast('Use Download to save video');
     }
   };
+
+  // Browser / Android back button navigation history
+  useEffect(() => {
+    try {
+      window.history.replaceState({ nbScreen: screenRef.current }, '');
+    } catch {
+      // ignore in restricted protocols
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      if (showDrawer) {
+        setShowDrawer(false);
+        return;
+      }
+      if (showBrandModal) {
+        setShowBrandModal(false);
+        return;
+      }
+      const targetScreen = (ev.state as { nbScreen?: AppScreen } | null)?.nbScreen;
+      const fallback: AppScreen =
+        screenRef.current === 'render'
+          ? 'editor'
+          : 'home';
+      const next = targetScreen || fallback;
+      isPopNavRef.current = true;
+      if (screenRef.current === 'render' && next !== 'render') {
+        stopExport();
+      }
+      setScreen(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [showDrawer, showBrandModal, stopExport]);
+
+  useEffect(() => {
+    if (isPopNavRef.current) {
+      isPopNavRef.current = false;
+      return;
+    }
+    try {
+      const currState = window.history.state as { nbScreen?: AppScreen } | null;
+      if (currState?.nbScreen !== screen) {
+        window.history.pushState({ nbScreen: screen }, '');
+      }
+    } catch {
+      // ignore in restricted protocols
+    }
+  }, [screen]);
 
   const showHomeTabs = screen === 'home' || screen === 'projects' || screen === 'favourites' || screen === 'frames';
 
@@ -1414,7 +1514,7 @@ export default function App() {
                 type="button"
                 className="sidebar-create-btn"
                 onClick={() => {
-                  setProject(applyBrandDefaults(createProjectFromVariant()));
+                  resetProjectDocument(applyBrandDefaults(createProjectFromVariant()));
                   setElapsedSeconds(0);
                   setIsPlaying(true);
                   setScreen('editor');
@@ -1576,9 +1676,7 @@ export default function App() {
                     ratio === '9:16' ? '720x1280' : ratio === '1:1' ? '1080x1080' : '1280x720';
                   next.resolution = res;
                   next.aspectRatio = ratio;
-                  setProject(next);
-                  setHistoryPast([]);
-                  setHistoryFuture([]);
+                  resetProjectDocument(next);
                   setSelectedTarget(null);
                   setElapsedSeconds(0);
                   setIsPlaying(true);
@@ -1613,7 +1711,7 @@ export default function App() {
                 onDuplicateProject={handleDuplicateProject}
                 onDeleteProject={handleDeleteProject}
                 onCreateNew={() => {
-                  setProject(applyBrandDefaults(createProjectFromVariant()));
+                  resetProjectDocument(applyBrandDefaults(createProjectFromVariant()));
                   setScreen('editor');
                 }}
                 onOpenDrawer={() => setShowDrawer(true)}
@@ -1646,7 +1744,7 @@ export default function App() {
                 onUseFrame={(fr) => {
                   const next = applyBrandDefaults(createProjectFromVariant());
                   next.frameOverlayUrl = fr.url;
-                  setProject(next);
+                  resetProjectDocument(next);
                   setScreen('editor');
                 }}
                 onDeleteFrame={(id) => setCustomFrames((prev) => prev.filter((f) => f.id !== id))}
@@ -1746,6 +1844,7 @@ export default function App() {
           renderFps={renderFps}
           avgFrameMs={avgFrameMs}
           lastRenderTookSec={lastRenderTookSec}
+          renderHistory={renderHistory}
           onBackToEditor={() => {
             if (isExporting) stopExport();
             setScreen('editor');
@@ -1782,7 +1881,7 @@ export default function App() {
             type="button"
             className="create-fab-wrap"
             onClick={() => {
-              setProject(applyBrandDefaults(createProjectFromVariant()));
+              resetProjectDocument(applyBrandDefaults(createProjectFromVariant()));
               setElapsedSeconds(0);
               setIsPlaying(true);
               setScreen('editor');
@@ -1874,7 +1973,7 @@ export default function App() {
                   className="ui-btn primary"
                   onClick={() => {
                     setShowDrawer(false);
-                    setProject(applyBrandDefaults(createProjectFromVariant()));
+                    resetProjectDocument(applyBrandDefaults(createProjectFromVariant()));
                     setScreen('editor');
                   }}
                 >

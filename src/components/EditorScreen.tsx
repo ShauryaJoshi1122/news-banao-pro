@@ -160,10 +160,18 @@ export const EditorScreen: React.FC<Props> = ({
   );
   const [textSubTab, setTextSubTab] = useState<'text' | 'recent' | 'stock'>('text');
   const [draftText, setDraftText] = useState('');
-  const [recentTexts, setRecentTexts] = useState<string[]>([
-    'BREAKING NEWS: ताज़ा अपडेट',
-    'LIVE GROUND REPORT',
-  ]);
+  const [recentTexts, setRecentTexts] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('samachar-banao-recent-texts-v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as string[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage read error
+    }
+    return ['BREAKING NEWS: ताज़ा अपडेट', 'LIVE GROUND REPORT'];
+  });
 
   const [fmtFont, setFmtFont] = useState<'Inter' | 'Oswald' | 'Noto Sans Devanagari'>('Inter');
   const [fmtSize, setFmtSize] = useState(53);
@@ -394,7 +402,15 @@ export const EditorScreen: React.FC<Props> = ({
     };
     onChange((p) => ({ ...p, textLayers: [...p.textLayers, newLayer] }));
     onSelectTarget({ kind: 'text-layer', id: newLayer.id });
-    setRecentTexts((prev) => [txt, ...prev.filter((t) => t !== txt)].slice(0, 12));
+    setRecentTexts((prev) => {
+      const next = [txt, ...prev.filter((t) => t !== txt)].slice(0, 12);
+      try {
+        localStorage.setItem('samachar-banao-recent-texts-v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota error
+      }
+      return next;
+    });
     if (!customText) setDraftText('');
   };
 
@@ -1269,7 +1285,8 @@ export const EditorScreen: React.FC<Props> = ({
             className="icon-btn"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Undo"
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
             style={{ width: 30, height: 30, opacity: canUndo ? 1 : 0.35 }}
           >
             <Undo2 size={16} />
@@ -1279,7 +1296,8 @@ export const EditorScreen: React.FC<Props> = ({
             className="icon-btn"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Redo"
+            title="Redo (Ctrl+Y)"
+            aria-label="Redo"
             style={{ width: 30, height: 30, opacity: canRedo ? 1 : 0.35 }}
           >
             <Redo2 size={16} />

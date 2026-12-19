@@ -26,6 +26,16 @@ export interface StartRenderOptions {
   includeAudio: boolean;
 }
 
+export interface RenderHistoryEntry {
+  id: string;
+  url: string;
+  ext: string;
+  sizeBytes: number;
+  tookSec: number;
+  resolution: string;
+  createdAt: number;
+}
+
 interface Props {
   project: NewsProjectState;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
@@ -40,6 +50,7 @@ interface Props {
   renderFps: number;
   avgFrameMs: number;
   lastRenderTookSec: number | null;
+  renderHistory?: RenderHistoryEntry[];
   onBackToEditor: () => void;
   onStartExport: (opts: StartRenderOptions) => void;
   onStopExport: () => void;
@@ -61,6 +72,7 @@ export const RenderScreen: React.FC<Props> = ({
   renderFps,
   avgFrameMs,
   lastRenderTookSec,
+  renderHistory = [],
   onBackToEditor,
   onStartExport,
   onStopExport,
@@ -500,6 +512,49 @@ export const RenderScreen: React.FC<Props> = ({
                 <button type="button" className="ui-btn" onClick={onShareExport}>
                   <Share2 size={15} /> Share
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* Session Render History */}
+          {renderHistory.length > 0 && !isExporting && (
+            <div className="ui-card">
+              <div className="ui-card-title">
+                <span>Recent Renders ({renderHistory.length})</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {renderHistory.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background: idx === 0 ? '#faf2f4' : '#f8f5f6',
+                      border: '1px solid #eadfe3',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 800 }}>
+                        {item.resolution} • {item.ext.toUpperCase()} ({(item.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+                      </div>
+                      <div style={{ fontSize: 11, color: '#675c61' }}>
+                        {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Took {item.tookSec}s
+                      </div>
+                    </div>
+                    <a
+                      href={item.url}
+                      download={`samachar-banao-${item.id}.${item.ext}`}
+                      className="ui-btn"
+                      style={{ minHeight: 32, padding: '5px 10px', fontSize: 11.5, textDecoration: 'none' }}
+                    >
+                      <Download size={13} /> Save
+                    </a>
+                  </div>
+                ))}
               </div>
             </div>
           )}

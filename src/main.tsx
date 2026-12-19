@@ -63,9 +63,32 @@ class StudioErrorBoundary extends React.Component<
   }
 }
 
+try {
+  const cleanUrl = new URL(window.location.href);
+  if (cleanUrl.searchParams.has('ota')) {
+    cleanUrl.searchParams.delete('ota');
+    window.history.replaceState(window.history.state, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  }
+} catch {
+  // ignore URL cleanup error
+}
+
+const isCapacitorNative =
+  Boolean((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) ||
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1';
+
 if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.protocol !== 'file:') {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if (isCapacitorNative) {
+      // Unregister web service workers inside Capacitor APK WebView so local/OTA assets never get stuck
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+    } else {
+      void navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   });
 }
 

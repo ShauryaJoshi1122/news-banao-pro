@@ -181,6 +181,7 @@ export default function App() {
   const [isSyncingTemplates, setIsSyncingTemplates] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [remoteLiveUrl, setRemoteLiveUrl] = useState<string | undefined>(undefined);
+  const [remoteBuildId, setRemoteBuildId] = useState<string | undefined>(undefined);
   const [autoOtaEnabled, setAutoOtaEnabled] = useState<boolean>(() => {
     try {
       return localStorage.getItem(AUTO_OTA_KEY) !== 'false';
@@ -309,15 +310,21 @@ export default function App() {
 
   const runAppUpdateCheck = useCallback(
     async (manual = false) => {
-      const { hasUpdate, remote } = await checkForAppUpdate();
+      const { hasUpdate, remote } = await checkForAppUpdate(manual);
       if (hasUpdate && remote) {
         setUpdateAvailable(true);
         setRemoteLiveUrl(remote.liveUrl);
-        if (autoOtaEnabled || manual) {
-          showToast('New update found — updating app...');
+        setRemoteBuildId(remote.buildId);
+        const isPackagedApk =
+          window.location.port !== '5173' &&
+          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+        // Never force-reload live web pages on boot (breaks max-age=600 reload loops);
+        // only auto-transition an outdated packaged localhost APK once per buildId.
+        if (manual || (isPackagedApk && autoOtaEnabled)) {
+          showToast('Updating studio to latest version...');
           window.setTimeout(() => {
-            void applyAppUpdate(remote.liveUrl);
-          }, 900);
+            void applyAppUpdate(remote.liveUrl, remote.buildId);
+          }, 600);
         }
       } else if (manual) {
         showToast('App is up to date');
@@ -1763,7 +1770,7 @@ export default function App() {
                   setShowBrandModal(true);
                 }}
                 onSyncTemplates={() => void runTemplateSync(true)}
-                onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl)}
+                onApplyAppUpdate={() => void applyAppUpdate(remoteLiveUrl, remoteBuildId)}
                 onResumeProject={handleOpenSavedProject}
                 onCreateQuick={(ratio) => {
                   playheadMsRef.current = 0;

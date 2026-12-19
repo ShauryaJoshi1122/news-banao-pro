@@ -1,11 +1,11 @@
-const CACHE_NAME = 'samachar-banao-v5';
+const CACHE_NAME = 'samachar-banao-v6';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['./', './index.html', './icon.svg', './brand-logo.jpg', './manifest.webmanifest'])
+        cache.addAll(['./icon.svg', './brand-logo.jpg', './manifest.webmanifest'])
       )
       .catch(() => {})
   );
@@ -26,19 +26,25 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  // Never serve stale version or template feed files
+  // Never serve stale version, template feed, or HTML pages from HTTP cache
   if (url.pathname.endsWith('version.json') || url.pathname.endsWith('templates-feed.json')) {
-    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+    event.respondWith(
+      fetch(new Request(event.request.url, { cache: 'no-store' })).catch(() =>
+        caches.match(event.request)
+      )
+    );
     return;
   }
 
-  // Network-first for HTML navigation so OTA updates apply immediately
+  // Strictly network-fresh for HTML navigation so CDN max-age=600 never serves an old buildId
   if (event.request.mode === 'navigate' || url.pathname.endsWith('.html')) {
     event.respondWith(
-      fetch(event.request)
+      fetch(new Request(event.request.url, { cache: 'no-store' }))
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return res;
         })
         .catch(() => caches.match(event.request))

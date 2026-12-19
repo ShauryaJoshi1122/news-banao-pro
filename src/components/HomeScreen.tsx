@@ -134,11 +134,11 @@ export const HomeScreen: React.FC<Props> = ({
     }
     if (!q) return true;
     return (
-      v.title.toLowerCase().includes(q) ||
-      v.subtitle.toLowerCase().includes(q) ||
-      v.category.toLowerCase().includes(q) ||
-      v.topHeadline.toLowerCase().includes(q) ||
-      v.bottomHeadline.toLowerCase().includes(q)
+      (v.title || '').toLowerCase().includes(q) ||
+      (v.subtitle || '').toLowerCase().includes(q) ||
+      (v.category || '').toLowerCase().includes(q) ||
+      (v.topHeadline || '').toLowerCase().includes(q) ||
+      (v.bottomHeadline || '').toLowerCase().includes(q)
     );
   });
 

@@ -106,7 +106,11 @@ export async function syncRemoteTemplates(force = false): Promise<{
         categories: Array.isArray(json.categories) ? json.categories : [],
         templates: json.templates,
       };
-      localStorage.setItem(REMOTE_FEED_CACHE_KEY, JSON.stringify(feed));
+      try {
+        localStorage.setItem(REMOTE_FEED_CACHE_KEY, JSON.stringify(feed));
+      } catch {
+        // ignore storage quota errors on smaller devices
+      }
       return { feed, updated: true };
     } catch {
       window.clearTimeout(timer);
@@ -117,15 +121,46 @@ export async function syncRemoteTemplates(force = false): Promise<{
   return { feed: cached, updated: false };
 }
 
-export async function checkForAppUpdate(): Promise<{
+const OTA_ATTEMPT_KEY = 'nb_ota_attempted_v2';
+const OTA_COOLDOWN_MS = 30 * 60 * 1000;
+
+function hasAttemptedOta(remoteBuildId: string): boolean {
+  try {
+    const raw = sessionStorage.getItem(OTA_ATTEMPT_KEY) || localStorage.getItem(OTA_ATTEMPT_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { buildId?: string; ts?: number };
+    if (parsed.buildId === remoteBuildId) return true;
+    if (typeof parsed.ts === 'number' && Date.now() - parsed.ts < OTA_COOLDOWN_MS) {
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function markAttemptedOta(remoteBuildId?: string): void {
+  const rec = JSON.stringify({ buildId: remoteBuildId || String(Date.now()), ts: Date.now() });
+  try {
+    sessionStorage.setItem(OTA_ATTEMPT_KEY, rec);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.setItem(OTA_ATTEMPT_KEY, rec);
+  } catch {
+    // ignore
+  }
+}
+
+export async function checkForAppUpdate(manual = false): Promise<{
   hasUpdate: boolean;
   remote: RemoteVersionInfo | null;
 }> {
-  // Skip OTA redirect during local Vite dev server testing
-  if (
-    window.location.port === '5173' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ) {
+  const isLocalhost =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  // Skip automatic checks during local Vite dev server testing or inside Capacitor APK bundle
+  if (window.location.port === '5173' && isLocalhost) {
     return { hasUpdate: false, remote: null };
   }
 
@@ -135,27 +170,48 @@ export async function checkForAppUpdate(): Promise<{
     const remote = (await res.json()) as RemoteVersionInfo;
     const localId = getLocalBuildId();
     const isNewer = Boolean(remote.buildId && localId && remote.buildId > localId);
-    return { hasUpdate: isNewer, remote };
+    if (!isNewer) return { hasUpdate: false, remote };
+    if (!manual && hasAttemptedOta(remote.buildId)) {
+      return { hasUpdate: false, remote };
+    }
+    return { hasUpdate: true, remote };
   } catch {
     return { hasUpdate: false, remote: null };
   }
 }
 
-export async function applyAppUpdate(remoteUrl?: string): Promise<void> {
-  if ('serviceWorker' in navigator) {
+export async function applyAppUpdate(remoteUrl?: string, remoteBuildId?: string): Promise<void> {
+  markAttemptedOta(remoteBuildId);
+
+  if ('caches' in window) {
     try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      await reg?.update();
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
     } catch {
       // ignore
     }
   }
 
-  const target = remoteUrl || LIVE_SITE_URL;
-  // If bundled inside Capacitor localhost WebView, navigate in-app to live GitHub Pages OTA bundle
+  if ('serviceWorker' in navigator) {
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    } catch {
+      // ignore
+    }
+  }
+
+  const stamp = encodeURIComponent(remoteBuildId || String(Date.now()));
+  const baseTarget = remoteUrl || LIVE_SITE_URL;
+  const sep = baseTarget.includes('?') ? '&' : '?';
+
+  // If bundled inside Capacitor localhost WebView, navigate cleanly once to cache-busted live bundle
   if (window.location.hostname === 'localhost' && window.location.protocol !== 'file:') {
-    window.location.replace(target);
+    window.location.replace(`${baseTarget}${sep}ota=${stamp}`);
     return;
   }
-  window.location.reload();
+
+  const url = new URL(window.location.href);
+  url.searchParams.set('ota', stamp);
+  window.location.replace(url.toString());
 }

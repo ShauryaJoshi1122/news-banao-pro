@@ -195,7 +195,7 @@ export const EditorScreen: React.FC<Props> = ({
     initialZones: CustomZoneLayout;
   } | null>(null);
   const [selectedPresetToAppend, setSelectedPresetToAppend] = useState<string>(
-    THEME_VARIANTS[0]?.id || ''
+    variants[0]?.id || ''
   );
   const [textSubTab, setTextSubTab] = useState<'text' | 'recent' | 'stock'>('text');
   const [draftText, setDraftText] = useState('');
@@ -4002,11 +4002,15 @@ export const EditorScreen: React.FC<Props> = ({
                       background: '#fff',
                     }}
                   >
-                    {THEME_VARIANTS.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.title} ({v.aspectRatio})
-                      </option>
-                    ))}
+                    {variants.length === 0 ? (
+                      <option value="">Current Bulletin Style (Blank Slide)</option>
+                    ) : (
+                      variants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.title} ({v.aspectRatio})
+                        </option>
+                      ))
+                    )}
                   </select>
 
                   <button
@@ -4014,22 +4018,38 @@ export const EditorScreen: React.FC<Props> = ({
                     className="ui-btn"
                     style={{ minHeight: 34, padding: '6px 10px', fontSize: 12 }}
                     onClick={() => {
-                      const v = THEME_VARIANTS.find((x) => x.id === selectedPresetToAppend) ?? THEME_VARIANTS[0];
-                      const item: TemplateSequenceItem = {
-                        id: `seq-${Date.now()}`,
-                        title: v.title,
-                        durationSec: 5,
-                        layoutVariant: v.layoutVariant,
-                        frameStyle: v.frameStyle ?? 'none',
-                        topText: v.topHeadline,
-                        headlineBadge: v.badgeLabel ?? 'BREAKING NEWS',
-                        headlineTitle: v.bottomHeadline,
-                        storyBody: v.storyBody ?? project.headline.storyBody,
-                        accentColor: v.accentColor,
-                        bannerBg: v.bannerBg,
-                        bannerTextColor: v.bannerTextColor ?? '#ffffff',
-                        sceneMediaUrl: null,
-                      };
+                      const v = variants.find((x) => x.id === selectedPresetToAppend) ?? variants[0];
+                      const item: TemplateSequenceItem = v
+                        ? {
+                            id: `seq-${Date.now()}`,
+                            title: v.title,
+                            durationSec: 5,
+                            layoutVariant: v.layoutVariant,
+                            frameStyle: v.frameStyle ?? 'none',
+                            topText: v.topHeadline,
+                            headlineBadge: v.badgeLabel ?? 'BREAKING NEWS',
+                            headlineTitle: v.bottomHeadline,
+                            storyBody: v.storyBody ?? project.headline.storyBody,
+                            accentColor: v.accentColor,
+                            bannerBg: v.bannerBg,
+                            bannerTextColor: v.bannerTextColor ?? '#ffffff',
+                            sceneMediaUrl: null,
+                          }
+                        : {
+                            id: `seq-${Date.now()}`,
+                            title: `Slide ${(project.templateSequence?.length ?? 0) + 1}`,
+                            durationSec: 5,
+                            layoutVariant: project.layoutVariant,
+                            frameStyle: project.frameStyle,
+                            topText: project.topBar.text,
+                            headlineBadge: project.headline.badgeLabel,
+                            headlineTitle: project.headline.title,
+                            storyBody: project.headline.storyBody,
+                            accentColor: project.topBar.bgColor,
+                            bannerBg: project.headline.bannerBg,
+                            bannerTextColor: project.headline.textColor,
+                            sceneMediaUrl: null,
+                          };
                       onChange((p) => ({
                         ...p,
                         sequenceEnabled: true,
@@ -4276,9 +4296,18 @@ export const EditorScreen: React.FC<Props> = ({
                     }))
                   }
                 >
-                  {THEME_VARIANTS.filter((v) => v.themeId === 'theme-41').map((v) => (
-                    <option key={v.id} value={v.layoutVariant}>
-                      {v.title}
+                  {[
+                    { value: 'standard', label: 'Standard Breaking Desk' },
+                    { value: 'pip-chroma', label: 'Anchor PiP Cutout' },
+                    { value: 'story-full', label: 'Full Story Card' },
+                    { value: 'split-50', label: '50/50 Dual Split' },
+                    { value: 'dual-box', label: 'Dual Captions Box' },
+                    { value: 'reporter-split', label: 'Reporter + Footage Split' },
+                    { value: 'right-story', label: 'Video + Right Story Panel' },
+                    { value: 'right-story-pip', label: 'Video + Story + Anchor PiP' },
+                  ].map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
                     </option>
                   ))}
                 </select>

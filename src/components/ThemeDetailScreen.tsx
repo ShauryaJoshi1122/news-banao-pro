@@ -42,8 +42,69 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: 
         border: frameBorder,
         aspectRatio: cardHeight ? undefined : item.aspectRatio === '9:16' ? '10 / 13' : '16 / 10',
         height: cardHeight,
+        position: 'relative',
       }}
     >
+      {item.frameOverlayUrl && (
+        <img
+          src={item.frameOverlayUrl}
+          alt=""
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: 0.92,
+            pointerEvents: 'none',
+            zIndex: 1,
+          }}
+        />
+      )}
+      {(item.customZones?.customStickers ?? []).map((st) => (
+        <img
+          key={st.id}
+          src={st.imageUrl}
+          alt=""
+          style={{
+            position: 'absolute',
+            left: `${st.box.x}%`,
+            top: `${st.box.y}%`,
+            width: `${st.box.w}%`,
+            height: `${st.box.h}%`,
+            objectFit: 'contain',
+            pointerEvents: 'none',
+            zIndex: 3,
+          }}
+        />
+      ))}
+      {(item.customZones?.customTexts ?? []).map((ct) => (
+        <div
+          key={ct.id}
+          style={{
+            position: 'absolute',
+            left: `${ct.box.x}%`,
+            top: `${ct.box.y}%`,
+            width: `${ct.box.w}%`,
+            height: `${ct.box.h}%`,
+            background: ct.bgColor === 'transparent' ? 'transparent' : ct.bgColor,
+            color: ct.color,
+            fontSize: 5.5,
+            fontWeight: ct.bold === false ? 600 : 800,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: ct.align === 'left' ? 'flex-start' : ct.align === 'right' ? 'flex-end' : 'center',
+            borderRadius: 2,
+            padding: '0 2px',
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+            zIndex: 4,
+          }}
+        >
+          {ct.text}
+        </div>
+      ))}
       {/* Top strip */}
       <div
         style={{
@@ -374,6 +435,14 @@ export const ThemeDetailScreen: React.FC<Props> = ({
           ))}
         </div>
 
+        {displayList.length === 0 ? (
+          <div className="ui-card" style={{ textAlign: 'center', padding: 24 }}>
+            <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 4 }}>No Live Templates Here Yet</div>
+            <p style={{ fontSize: 12, color: '#6e6367', margin: 0 }}>
+              Templates published by Admin for this category or format will show up here automatically.
+            </p>
+          </div>
+        ) : (
         <div className="theme-detail-grid">
           {displayList.map((item) => {
             const isFav = favourites.includes(item.id);
@@ -407,6 +476,7 @@ export const ThemeDetailScreen: React.FC<Props> = ({
             );
           })}
         </div>
+        )}
         </div>
       </div>
     </>

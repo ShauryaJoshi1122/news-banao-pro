@@ -14,7 +14,7 @@ export function getTemplatesFeedUrls(): string[] {
 }
 
 export const ONE_HOUR_MS = 60 * 60 * 1000;
-const REMOTE_FEED_CACHE_KEY = 'news-banno-remote-feed-v1';
+const REMOTE_FEED_CACHE_KEY = 'news-banno-remote-feed-v2';
 
 export interface RemoteTemplatesFeed {
   version: string;
@@ -68,7 +68,7 @@ export function mergeWithBundledTemplates(remote: RemoteTemplatesFeed | null): {
   return {
     categories: mergeById(NEWS_CATEGORIES, remote.categories),
     collections: mergeById(THEME_COLLECTIONS, remote.collections),
-    variants: mergeById(THEME_VARIANTS, remote.templates),
+    variants: remote.templates,
   };
 }
 

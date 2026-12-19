@@ -479,10 +479,34 @@ export const HomeScreen: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Theme Sections (Theme 53, Theme-41, Festival & Frames) */}
+        {/* Empty State when no Admin Live Templates are published yet */}
+        {filteredVariants.length === 0 && (
+          <div className="ui-card" style={{ textAlign: 'center', padding: 24, marginBottom: 14 }}>
+            <Sparkles size={26} color="#7e2d40" style={{ marginBottom: 8 }} />
+            <div style={{ fontWeight: 800, fontSize: 14.5, marginBottom: 4 }}>
+              {variants.length === 0 ? 'No Live Templates Published Yet' : 'No Matching Templates Found'}
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 12px', lineHeight: 1.45 }}>
+              {variants.length === 0
+                ? 'Templates published by Admin will appear here automatically. You can refresh sync or start a clean blank bulletin.'
+                : 'Try clearing search/format filters or refresh templates from server.'}
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button type="button" className="ui-btn" onClick={onSyncTemplates} disabled={isSyncingTemplates}>
+                <RefreshCw size={14} className={isSyncingTemplates ? 'spin' : undefined} />
+                {isSyncingTemplates ? 'Syncing...' : 'Refresh Templates'}
+              </button>
+              <button type="button" className="ui-btn primary" onClick={() => onCreateQuick('16:9')}>
+                <Plus size={14} /> Blank Bulletin (16:9)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Theme Sections (Populated strictly from Live Admin Templates) */}
         {collections.map((col) => {
           const items = filteredVariants.filter((v) => v.themeId === col.id);
-          if ((q || ratioFilter !== 'ALL') && items.length === 0) return null;
+          if (items.length === 0) return null;
           return (
             <div key={col.id} style={{ marginBottom: 14 }}>
               <div className="section-head">

@@ -145,9 +145,9 @@ export default function App() {
   const [favourites, setFavourites] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(FAVS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : ['t41-1', 't53-1'];
+      return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
-      return ['t41-1', 't53-1'];
+      return [];
     }
   });
   const [customFrames, setCustomFrames] = useState<CustomFrameItem[]>([]);

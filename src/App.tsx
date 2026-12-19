@@ -223,6 +223,7 @@ export default function App() {
   const introImageRef = useRef<HTMLImageElement | null>(null);
   const outroImageRef = useRef<HTMLImageElement | null>(null);
   const sequenceImagesRef = useRef<Record<string, HTMLImageElement>>({});
+  const templateStickerImagesRef = useRef<Record<string, HTMLImageElement>>({});
   const previewPhaseRef = useRef<'intro' | 'outro' | null>(null);
   const previewPhaseTimerRef = useRef<number | null>(null);
   const exportTargetSecRef = useRef<number | null>(null);
@@ -588,12 +589,27 @@ export default function App() {
     } else {
       outroImageRef.current = null;
     }
-  }, [
-    project.introOutro?.introMediaType,
-    project.introOutro?.introMediaUrl,
-    project.introOutro?.outroMediaType,
-    project.introOutro?.outroMediaUrl,
-  ]);
+    return () => {
+      // keep existing cache
+    };
+  }, [project.introOutro?.introMediaType, project.introOutro?.introMediaUrl, project.introOutro?.outroMediaType, project.introOutro?.outroMediaUrl]);
+
+  useEffect(() => {
+    const stickers = project.customZones?.customStickers ?? [];
+    stickers.forEach((st) => {
+      if (st.imageUrl && templateStickerImagesRef.current[st.id]?.src !== st.imageUrl) {
+        const img = new Image();
+        if (st.imageUrl.startsWith('http')) img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          templateStickerImagesRef.current = {
+            ...templateStickerImagesRef.current,
+            [st.id]: img,
+          };
+        };
+        img.src = st.imageUrl;
+      }
+    });
+  }, [project.customZones?.customStickers]);
 
   useEffect(() => {
     const seq = project.templateSequence || [];
@@ -752,6 +768,7 @@ export default function App() {
       outroImage: outroImageRef.current,
       outroVideo: outroVideoRef.current,
       sequenceImages: sequenceImagesRef.current,
+      templateStickerImages: templateStickerImagesRef.current,
     };
 
     const effectiveProject: NewsProjectState =
@@ -1305,6 +1322,7 @@ export default function App() {
         outroImage: outroImageRef.current,
         outroVideo: outroVideoRef.current,
         sequenceImages: sequenceImagesRef.current,
+        templateStickerImages: templateStickerImagesRef.current,
       };
       const effectiveProject: NewsProjectState =
         remoteConfig?.forceWatermarkForFree && authUser?.plan === 'free'
@@ -1760,7 +1778,13 @@ export default function App() {
             {screen === 'frames' && (
               <MyFramesScreen
                 frames={customFrames}
+                adminFrameVariants={variants.filter((v) => Boolean(v.frameOverlayUrl))}
+                isAdmin={authUser.role === 'admin'}
                 onUploadFrame={(file) => {
+                  if (authUser.role !== 'admin') {
+                    showToast('Only Admin can add new templates & frames');
+                    return;
+                  }
                   void (async () => {
                     const { zones, dataUrl } = await detectTemplateZonesFromImage(file);
                     const id = `fr-${Date.now()}`;
@@ -1793,7 +1817,11 @@ export default function App() {
                   resetProjectDocument(next);
                   setScreen('editor');
                 }}
-                onDeleteFrame={(id) => setCustomFrames((prev) => prev.filter((f) => f.id !== id))}
+                onUseAdminVariant={handleSelectVariant}
+                onDeleteFrame={(id) => {
+                  if (authUser.role !== 'admin') return;
+                  setCustomFrames((prev) => prev.filter((f) => f.id !== id));
+                }}
                 onOpenDrawer={() => setShowDrawer(true)}
               />
             )}
@@ -1876,6 +1904,7 @@ export default function App() {
           categories={categories}
           favourites={favourites}
           customFrames={customFrames}
+          isAdmin={authUser.role === 'admin'}
           onToggleFavourite={handleToggleFavourite}
         />
       )}
@@ -2063,8 +2092,18 @@ export default function App() {
                     setScreen('frames');
                   }}
                 >
-                  Manage Custom PNG Frames
+                  {authUser.role === 'admin' ? 'Manage Custom Frames' : 'Studio Frames'}
                 </button>
+                {authUser.role === 'admin' && (
+                  <button
+                    type="button"
+                    className="ui-btn primary"
+                    style={{ background: '#6d28d9' }}
+                    onClick={() => window.open(getApiBaseUrl(), '_blank')}
+                  >
+                    Open Admin Template Studio
+                  </button>
+                )}
                 <button type="button" className="ui-btn" onClick={handleExportProjectsBackup}>
                   Export Projects Backup (.json)
                 </button>

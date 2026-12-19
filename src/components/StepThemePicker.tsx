@@ -9,6 +9,7 @@ interface Props {
   categories: NewsCategory[];
   favourites: string[];
   customFrames: CustomFrameItem[];
+  isAdmin?: boolean;
   introEnabled: boolean;
   introMediaUrl: string | null;
   onToggleFavourite: (id: string) => void;
@@ -225,6 +226,7 @@ export const StepThemePicker: React.FC<Props> = ({
   categories,
   favourites,
   customFrames,
+  isAdmin = false,
   introEnabled,
   introMediaUrl,
   onToggleFavourite,
@@ -306,13 +308,15 @@ export const StepThemePicker: React.FC<Props> = ({
       </div>
 
       <div className="step2-top-actions">
-        <button
-          type="button"
-          className={`step2-chip-btn ${filterMode === 'mine' ? 'active' : ''}`}
-          onClick={() => setFilterMode((m) => (m === 'mine' ? 'all' : 'mine'))}
-        >
-          <FileText size={14} /> My Template ({customFrames.length})
-        </button>
+        {(isAdmin || customFrames.length > 0) && (
+          <button
+            type="button"
+            className={`step2-chip-btn ${filterMode === 'mine' ? 'active' : ''}`}
+            onClick={() => setFilterMode((m) => (m === 'mine' ? 'all' : 'mine'))}
+          >
+            <FileText size={14} /> {isAdmin ? 'My Frame Templates' : 'Admin Frames'} ({customFrames.length})
+          </button>
+        )}
         <button
           type="button"
           className={`step2-chip-btn ${filterMode === 'fav' ? 'active' : ''}`}

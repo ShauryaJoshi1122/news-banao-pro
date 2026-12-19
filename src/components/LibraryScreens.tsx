@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, FolderOpen, Frame, Heart, Menu, Plus, Search, Trash2 } from 'lucide-react';
+import { Copy, FolderOpen, Frame, Heart, Lock, Menu, Plus, Search, Trash2 } from 'lucide-react';
 import { CustomFrameItem, NewsProjectState, ThemeVariantItem } from '../types';
 import { LayoutMiniPreview } from './ThemeDetailScreen';
 
@@ -231,58 +231,110 @@ export const FavouritesScreen: React.FC<{
 
 export const MyFramesScreen: React.FC<{
   frames: CustomFrameItem[];
+  adminFrameVariants?: ThemeVariantItem[];
+  isAdmin?: boolean;
   onUploadFrame: (file: File) => void;
   onUseFrame: (frame: CustomFrameItem) => void;
+  onUseAdminVariant?: (v: ThemeVariantItem) => void;
   onDeleteFrame: (id: string) => void;
   onOpenDrawer: () => void;
-}> = ({ frames, onUploadFrame, onUseFrame, onDeleteFrame, onOpenDrawer }) => (
+}> = ({
+  frames,
+  adminFrameVariants = [],
+  isAdmin = false,
+  onUploadFrame,
+  onUseFrame,
+  onUseAdminVariant,
+  onDeleteFrame,
+  onOpenDrawer,
+}) => (
   <>
     <header className="nb-header">
       <button type="button" className="icon-btn mobile-menu-btn" onClick={onOpenDrawer}>
         <Menu size={22} />
       </button>
-      <div className="nb-header-title">My Frames</div>
-      <label className="icon-btn" style={{ cursor: 'pointer' }}>
-        <Plus size={20} />
-        <input
-          type="file"
-          accept="image/png,image/*"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onUploadFrame(f);
-          }}
-        />
-      </label>
+      <div className="nb-header-title">{isAdmin ? 'Admin Frames' : 'Studio Frames'}</div>
+      {isAdmin ? (
+        <label className="icon-btn" style={{ cursor: 'pointer' }}>
+          <Plus size={20} />
+          <input
+            type="file"
+            accept="image/png,image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onUploadFrame(f);
+            }}
+          />
+        </label>
+      ) : (
+        <div style={{ width: 36 }} />
+      )}
     </header>
 
     <div className="scroll-body">
       <div className="scroll-inner">
-      <div className="ui-card" style={{ borderStyle: 'dashed', borderWidth: 1.5, borderColor: '#cfaeb8' }}>
-        <div className="ui-card-title">
-          <span>Custom PNG Overlay Frames</span>
-          <label className="maroon-pill-btn" style={{ cursor: 'pointer' }}>
-            <Plus size={13} /> Add PNG Frame
-            <input
-              type="file"
-              accept="image/png,image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onUploadFrame(f);
-              }}
-            />
-          </label>
+      {isAdmin ? (
+        <div className="ui-card" style={{ borderStyle: 'dashed', borderWidth: 1.5, borderColor: '#cfaeb8' }}>
+          <div className="ui-card-title">
+            <span>Custom Frame Templates (Admin Only)</span>
+            <label className="maroon-pill-btn" style={{ cursor: 'pointer' }}>
+              <Plus size={13} /> Add Frame
+              <input
+                type="file"
+                accept="image/png,image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUploadFrame(f);
+                }}
+              />
+            </label>
+          </div>
+          <p style={{ fontSize: 12, color: '#6e6367', margin: 0 }}>
+            Upload transparent PNG or green-screen news frames to auto-detect video & text slots.
+          </p>
         </div>
-        <p style={{ fontSize: 12, color: '#6e6367', margin: 0 }}>
-          Upload transparent PNG news borders, channel L-bands, or festival frames and apply them to any video.
-        </p>
-      </div>
+      ) : (
+        <div className="ui-card" style={{ background: '#f5f3ff', borderColor: '#ddd6fe' }}>
+          <div className="ui-card-title" style={{ marginBottom: 4 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#5b21b6' }}>
+              <Lock size={14} /> Official Admin-Published Frames
+            </span>
+          </div>
+          <p style={{ fontSize: 12, color: '#4f4448', margin: 0 }}>
+            Only administrators can add new templates & custom frames. New layouts published by Admin sync here automatically every hour.
+          </p>
+        </div>
+      )}
 
-      {frames.length === 0 ? (
+      {adminFrameVariants.length > 0 && (
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8 }}>Admin Custom Frame Templates ({adminFrameVariants.length})</div>
+          <div className="theme-detail-grid">
+            {adminFrameVariants.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                className="layout-tile"
+                onClick={() => onUseAdminVariant?.(v)}
+              >
+                <img
+                  src={v.frameOverlayUrl || ''}
+                  alt={v.title}
+                  style={{ width: '100%', aspectRatio: '16/9', objectFit: 'contain', background: '#1c1d22', borderRadius: 6 }}
+                />
+                <div style={{ fontSize: 11.5, fontWeight: 700, padding: '6px 4px 2px' }}>{v.title}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isAdmin && (frames.length === 0 ? (
         <div className="ui-card" style={{ textAlign: 'center', padding: 26 }}>
           <Frame size={30} color="#7e2d40" style={{ marginBottom: 8 }} />
-          <div style={{ fontWeight: 700, fontSize: 13.5 }}>No Custom Frames Uploaded</div>
+          <div style={{ fontWeight: 700, fontSize: 13.5 }}>No Local Custom Frames Yet</div>
         </div>
       ) : (
         <div className="theme-detail-grid">
@@ -325,6 +377,15 @@ export const MyFramesScreen: React.FC<{
               </div>
             </div>
           ))}
+        </div>
+      ))}
+      {!isAdmin && adminFrameVariants.length === 0 && (
+        <div className="ui-card" style={{ textAlign: 'center', padding: 26 }}>
+          <Frame size={30} color="#6d28d9" style={{ marginBottom: 8 }} />
+          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>All Official Templates Ready on Home</div>
+          <p style={{ fontSize: 12, color: '#6e6367', margin: 0 }}>
+            Pick any template from the Home tab to edit video, audio, and headlines.
+          </p>
         </div>
       )}
       </div>

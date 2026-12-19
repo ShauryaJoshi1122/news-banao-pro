@@ -48,6 +48,23 @@ export interface PercentBox {
   h: number;
 }
 
+export interface TemplateCustomText {
+  id: string;
+  text: string;
+  box: PercentBox;
+  color: string;
+  bgColor: string;
+  bold?: boolean;
+  align?: 'left' | 'center' | 'right';
+}
+
+export interface TemplateCustomSticker {
+  id: string;
+  label: string;
+  imageUrl: string;
+  box: PercentBox;
+}
+
 export interface CustomZoneLayout {
   detectionMethod: 'auto-alpha' | 'auto-green' | 'auto-dark' | 'auto-fallback' | 'manual';
   verified: boolean;
@@ -57,6 +74,12 @@ export interface CustomZoneLayout {
   topBar?: PercentBox | null;
   lowerHeadline?: PercentBox | null;
   ticker?: PercentBox | null;
+  logo?: PercentBox | null;
+  liveBadge?: PercentBox | null;
+  infoWidget?: PercentBox | null;
+  storyPanel?: PercentBox | null;
+  customTexts?: TemplateCustomText[];
+  customStickers?: TemplateCustomSticker[];
 }
 
 export type EditableTarget =

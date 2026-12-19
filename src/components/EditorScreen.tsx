@@ -121,6 +121,7 @@ interface Props {
   categories?: NewsCategory[];
   favourites?: string[];
   customFrames?: CustomFrameItem[];
+  isAdmin?: boolean;
   onToggleFavourite?: (id: string) => void;
 }
 
@@ -181,6 +182,7 @@ export const EditorScreen: React.FC<Props> = ({
   categories = NEWS_CATEGORIES,
   favourites = [],
   customFrames = [],
+  isAdmin = false,
   onToggleFavourite,
 }) => {
   const [studioStep, setStudioStep] = useState<'step1' | 'step2'>('step1');
@@ -1681,6 +1683,7 @@ export const EditorScreen: React.FC<Props> = ({
           categories={categories}
           favourites={favourites}
           customFrames={customFrames}
+          isAdmin={isAdmin}
           introEnabled={Boolean(project.introOutro?.introEnabled)}
           introMediaUrl={project.introOutro?.introMediaUrl ?? null}
           onToggleFavourite={(id) => onToggleFavourite?.(id)}
@@ -4325,63 +4328,79 @@ export const EditorScreen: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <label className="ui-btn" style={{ cursor: 'pointer' }}>
-                  <ImageIcon size={14} /> Upload Custom Frame (Auto-Detect)
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      void detectTemplateZonesFromImage(f).then(({ zones, dataUrl }) => {
-                        onChange((p) => ({
-                          ...p,
-                          frameOverlayUrl: dataUrl,
-                          customZones: zones,
-                        }));
-                        setZoneVerifyState({ frameUrl: dataUrl, initialZones: zones });
-                      });
-                    }}
-                  />
-                </label>
-                {project.frameOverlayUrl && (
-                  <>
-                    <button
-                      type="button"
-                      className="ui-btn primary"
-                      style={{ background: '#6d28d9' }}
-                      onClick={() => {
-                        if (project.customZones) {
-                          setZoneVerifyState({
-                            frameUrl: project.frameOverlayUrl!,
-                            initialZones: project.customZones,
-                          });
-                        } else {
-                          void detectTemplateZonesFromImage(project.frameOverlayUrl!).then(({ zones }) => {
+              {isAdmin ? (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <label className="ui-btn" style={{ cursor: 'pointer' }}>
+                    <ImageIcon size={14} /> Upload Custom Frame (Auto-Detect)
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        void detectTemplateZonesFromImage(f).then(({ zones, dataUrl }) => {
+                          onChange((p) => ({
+                            ...p,
+                            frameOverlayUrl: dataUrl,
+                            customZones: zones,
+                          }));
+                          setZoneVerifyState({ frameUrl: dataUrl, initialZones: zones });
+                        });
+                      }}
+                    />
+                  </label>
+                  {project.frameOverlayUrl && (
+                    <>
+                      <button
+                        type="button"
+                        className="ui-btn primary"
+                        style={{ background: '#6d28d9' }}
+                        onClick={() => {
+                          if (project.customZones) {
                             setZoneVerifyState({
                               frameUrl: project.frameOverlayUrl!,
-                              initialZones: zones,
+                              initialZones: project.customZones,
                             });
-                          });
+                          } else {
+                            void detectTemplateZonesFromImage(project.frameOverlayUrl!).then(({ zones }) => {
+                              setZoneVerifyState({
+                                frameUrl: project.frameOverlayUrl!,
+                                initialZones: zones,
+                              });
+                            });
+                          }
+                        }}
+                      >
+                        <Sparkles size={14} /> Check / Adjust Zones
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn"
+                        onClick={() =>
+                          onChange((p) => ({ ...p, frameOverlayUrl: null, customZones: null }))
                         }
-                      }}
-                    >
-                      <Sparkles size={14} /> Check / Adjust Zones
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-btn"
-                      onClick={() =>
-                        onChange((p) => ({ ...p, frameOverlayUrl: null, customZones: null }))
-                      }
-                    >
-                      Clear Frame
-                    </button>
-                  </>
-                )}
-              </div>
+                      >
+                        Clear Frame
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: '#5b21b6',
+                    background: '#f5f3ff',
+                    border: '1px solid #ddd6fe',
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                    fontWeight: 600,
+                  }}
+                >
+                  Custom templates & frames can only be added by Admin.
+                </div>
+              )}
             </div>
             </>
           )}

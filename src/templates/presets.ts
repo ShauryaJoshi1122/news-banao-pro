@@ -1101,7 +1101,7 @@ export function createProjectFromVariant(variant?: ThemeVariantItem): NewsProjec
       saturate: 100,
     },
     infoWidget: v.infoWidget ?? {
-      enabled: false,
+      enabled: Boolean(v.customZones?.infoWidget),
       label: 'DELHI',
       value: '26°C ☀',
       bgColor: '#0f172a',
@@ -1128,6 +1128,7 @@ export function createProjectFromVariant(variant?: ThemeVariantItem): NewsProjec
     },
     pipMedia: {
       enabled:
+        Boolean(v.customZones?.pipMedia) ||
         v.layoutVariant === 'pip-chroma' ||
         v.layoutVariant === 'split-50' ||
         v.layoutVariant === 'dual-box' ||

@@ -15,6 +15,7 @@ export interface RenderMediaSources {
   outroImage?: HTMLImageElement | null;
   outroVideo?: HTMLVideoElement | null;
   sequenceImages?: Record<string, HTMLImageElement>;
+  templateStickerImages?: Record<string, HTMLImageElement>;
 }
 
 export interface RenderOptions {
@@ -353,17 +354,21 @@ export function getCanvasLayoutBoxes(
     const cTop = project.topBar.enabled && cz.topBar ? pctToRect(cz.topBar) : topBar;
     const cHead = project.headline.enabled && cz.lowerHeadline ? pctToRect(cz.lowerHeadline) : lowerHeadline;
     const cTick = project.ticker.enabled && cz.ticker ? pctToRect(cz.ticker) : ticker;
+    const cLogo = cz.logo ? pctToRect(cz.logo) : logo;
+    const cLive = cz.liveBadge ? pctToRect(cz.liveBadge) : liveBadge;
+    const cInfo = cz.infoWidget ? pctToRect(cz.infoWidget) : infoWidget;
+    const cStory = cz.storyPanel ? pctToRect(cz.storyPanel) : storyPanel;
     return {
       W,
       H,
       framePad,
       topBar: cTop,
-      logo,
-      liveBadge,
-      infoWidget,
+      logo: cLogo,
+      liveBadge: cLive,
+      infoWidget: cInfo,
       mainMedia: cMain,
       pipMedia: cPip,
-      storyPanel,
+      storyPanel: cStory,
       dualCaptions,
       lowerHeadline: cHead,
       ticker: cTick,
@@ -1607,6 +1612,50 @@ export function renderNewsFrame(
         iw.y + iw.h / 2
       );
       octx.restore();
+    }
+
+    // 11b. Admin Custom Template Stickers & Extra Text Elements
+    if (project.customZones?.customStickers?.length) {
+      for (const st of project.customZones.customStickers) {
+        const img = sources.templateStickerImages?.[st.id];
+        if (!img || !img.naturalWidth) continue;
+        const r = {
+          x: Math.round((st.box.x / 100) * W),
+          y: Math.round((st.box.y / 100) * H),
+          w: Math.max(8, Math.round((st.box.w / 100) * W)),
+          h: Math.max(8, Math.round((st.box.h / 100) * H)),
+        };
+        const scale = Math.min(r.w / img.naturalWidth, r.h / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        octx.drawImage(img, r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
+      }
+    }
+
+    if (project.customZones?.customTexts?.length) {
+      for (const ct of project.customZones.customTexts) {
+        const r = {
+          x: Math.round((ct.box.x / 100) * W),
+          y: Math.round((ct.box.y / 100) * H),
+          w: Math.max(24, Math.round((ct.box.w / 100) * W)),
+          h: Math.max(14, Math.round((ct.box.h / 100) * H)),
+        };
+        octx.save();
+        if (ct.bgColor && ct.bgColor !== 'transparent') {
+          octx.fillStyle = ct.bgColor;
+          drawRoundedRect(octx, r.x, r.y, r.w, r.h, 6);
+          octx.fill();
+        }
+        const fSize = Math.max(11, Math.round(r.h * 0.56));
+        octx.font = `${ct.bold === false ? '600' : '800'} ${fSize}px Inter, "Noto Sans Devanagari", sans-serif`;
+        octx.fillStyle = ct.color || '#ffffff';
+        octx.textBaseline = 'middle';
+        const align = ct.align || 'center';
+        octx.textAlign = align;
+        const tx = align === 'left' ? r.x + 8 : align === 'right' ? r.x + r.w - 8 : r.x + r.w / 2;
+        octx.fillText(ct.text, tx, r.y + r.h / 2, Math.max(10, r.w - 14));
+        octx.restore();
+      }
     }
   }
 

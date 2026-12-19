@@ -1,5 +1,7 @@
 const API_URL_KEY = 'news-banno-api-url-v1';
 const AUTH_TOKEN_KEY = 'news-banno-auth-token-v1';
+const AUTH_USER_KEY = 'news-banno-auth-user-v1';
+const APP_CONFIG_KEY = 'news-banno-app-config-v1';
 
 export interface AppUser {
   id: string;
@@ -62,7 +64,46 @@ export function getAuthToken(): string | null {
 
 export function setAuthToken(token: string | null): void {
   if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
-  else localStorage.removeItem(AUTH_TOKEN_KEY);
+  else {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+  }
+}
+
+export function getCachedAuthUser(): AppUser | null {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY);
+    return raw ? (JSON.parse(raw) as AppUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedAuthUser(user: AppUser | null): void {
+  try {
+    if (user) localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(AUTH_USER_KEY);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getCachedAppConfig(): RemoteAppConfig | null {
+  try {
+    const raw = localStorage.getItem(APP_CONFIG_KEY);
+    return raw ? (JSON.parse(raw) as RemoteAppConfig) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedAppConfig(cfg: RemoteAppConfig | null): void {
+  try {
+    if (cfg) localStorage.setItem(APP_CONFIG_KEY, JSON.stringify(cfg));
+    else localStorage.removeItem(APP_CONFIG_KEY);
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 async function reqJson<T>(path: string, opts: RequestInit = {}, token?: string | null): Promise<T> {
@@ -74,11 +115,14 @@ async function reqJson<T>(path: string, opts: RequestInit = {}, token?: string |
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let lastErr: Error | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => ac.abort(), 7500);
     try {
-      const res = await fetch(`${base}${path}`, { ...opts, headers });
-      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 450));
+      const res = await fetch(`${base}${path}`, { ...opts, headers, signal: opts.signal ?? ac.signal });
+      window.clearTimeout(timer);
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         continue;
       }
       const data = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -87,9 +131,10 @@ async function reqJson<T>(path: string, opts: RequestInit = {}, token?: string |
       }
       return data;
     } catch (err) {
+      window.clearTimeout(timer);
       lastErr = err instanceof Error ? err : new Error('Network error');
-      if (attempt === 0 && /network|fetch|502|503|504/i.test(lastErr.message)) {
-        await new Promise((r) => setTimeout(r, 450));
+      if (attempt < 2 && /network|fetch|abort|502|503|504/i.test(lastErr.message)) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         continue;
       }
       throw lastErr;

@@ -83,9 +83,17 @@ export async function syncRemoteTemplates(force = false): Promise<{
   }
 
   for (const baseUrl of getTemplatesFeedUrls()) {
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => ac.abort(), 5000);
     try {
-      const sep = baseUrl.includes('?') ? '&' : '?';
-      const res = await fetch(`${baseUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });
+      const url = force
+        ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}t=${Date.now()}`
+        : baseUrl;
+      const res = await fetch(url, {
+        cache: force ? 'no-store' : 'no-cache',
+        signal: ac.signal,
+      });
+      window.clearTimeout(timer);
       if (!res.ok) continue;
       const json = (await res.json()) as Partial<RemoteTemplatesFeed>;
       if (!Array.isArray(json.templates)) continue;
@@ -101,6 +109,7 @@ export async function syncRemoteTemplates(force = false): Promise<{
       localStorage.setItem(REMOTE_FEED_CACHE_KEY, JSON.stringify(feed));
       return { feed, updated: true };
     } catch {
+      window.clearTimeout(timer);
       // Try next mirror URL
     }
   }

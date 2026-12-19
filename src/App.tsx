@@ -13,9 +13,13 @@ import {
   fetchCurrentSession,
   getApiBaseUrl,
   getAuthToken,
+  getCachedAppConfig,
+  getCachedAuthUser,
   RemoteAppConfig,
   reportUserActivity,
   setAuthToken,
+  setCachedAppConfig,
+  setCachedAuthUser,
 } from './engine/apiClient';
 import { BroadcastAudioMixer } from './engine/audioMixer';
 import { RenderMediaSources, renderNewsFrame } from './engine/canvasRenderer';
@@ -111,9 +115,15 @@ function loadSavedBrandDefaults(): Partial<NewsProjectState['channel']> {
 
 export default function App() {
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [authUser, setAuthUser] = useState<AppUser | null>(null);
-  const [remoteConfig, setRemoteConfig] = useState<RemoteAppConfig | null>(null);
-  const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [authUser, setAuthUser] = useState<AppUser | null>(() =>
+    getAuthToken() ? getCachedAuthUser() : null
+  );
+  const [remoteConfig, setRemoteConfig] = useState<RemoteAppConfig | null>(() =>
+    getCachedAppConfig()
+  );
+  const [authChecking, setAuthChecking] = useState<boolean>(() =>
+    Boolean(getAuthToken() && !getCachedAuthUser())
+  );
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [screen, setScreen] = useState<AppScreen>('home');
@@ -308,17 +318,21 @@ export default function App() {
     void runAppUpdateCheck(false);
 
     const verifyAuth = async () => {
-      const boot = await fetchBootstrap();
-      if (boot?.appConfig) setRemoteConfig(boot.appConfig);
-
       if (!authToken) {
+        const boot = await fetchBootstrap();
+        if (boot?.appConfig) {
+          setRemoteConfig(boot.appConfig);
+          setCachedAppConfig(boot.appConfig);
+        }
         setAuthChecking(false);
         return;
       }
       try {
         const sess = await fetchCurrentSession(authToken);
         setAuthUser(sess.user);
+        setCachedAuthUser(sess.user);
         setRemoteConfig(sess.appConfig);
+        setCachedAppConfig(sess.appConfig);
         setAuthNotice(null);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Session expired';
@@ -1458,7 +1472,9 @@ export default function App() {
           setAuthToken(tok);
           setAuthTokenState(tok);
           setAuthUser(user);
+          setCachedAuthUser(user);
           setRemoteConfig(cfg);
+          setCachedAppConfig(cfg);
           setAuthNotice(null);
           void runTemplateSync(true);
         }}

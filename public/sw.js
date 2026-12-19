@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samachar-banao-v4';
+const CACHE_NAME = 'samachar-banao-v5';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

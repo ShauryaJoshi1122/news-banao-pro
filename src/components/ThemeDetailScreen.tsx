@@ -63,7 +63,13 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: 
             }}
           >
             {mainImg && (
-              <img src={mainImg} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              <img
+                src={mainImg}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
             )}
           </div>
         )}
@@ -81,13 +87,21 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: 
             }}
           >
             {(pipImg || mainImg) && (
-              <img src={pipImg ?? mainImg!} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              <img
+                src={pipImg ?? mainImg!}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
             )}
           </div>
         )}
         <img
           src={item.frameOverlayUrl}
           alt=""
+          loading="lazy"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,
@@ -229,6 +243,8 @@ export const LayoutMiniPreview: React.FC<{ item: ThemeVariantItem; cardHeight?: 
         <img
           src={item.frameOverlayUrl}
           alt=""
+          loading="lazy"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,

@@ -323,6 +323,24 @@ body,
   background: rgba(255, 255, 255, 0.18);
 }
 
+.unified-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.cat-count-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--maroon);
+  background: var(--maroon-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
 .search-bar-pro {
   display: flex;
   align-items: center;
@@ -1001,7 +1019,7 @@ body,
 @media (min-width: 900px) {
   .editor-controls {
     flex: none;
-    width: clamp(420px, 35vw, 500px);
+    width: clamp(430px, 37vw, 540px);
     padding: 14px 18px 28px;
   }
 }

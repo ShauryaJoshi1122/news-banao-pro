@@ -2302,18 +2302,98 @@ export const EditorScreen: React.FC<Props> = ({
           )}
 
           {activePanel === 'clips' && !selectedTarget ? (
-            <>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Easy 1-Screen Quick Broadcast Edit Card */}
+              <div className="ui-card" style={{ marginBottom: 0 }}>
+                <div className="ui-card-title">
+                  <span>Quick Broadcast Edit</span>
+                  <button
+                    type="button"
+                    className="ui-pill"
+                    style={{ fontSize: 11, padding: '3px 9px', minHeight: 26 }}
+                    onClick={() => {
+                      onSelectTarget({ kind: 'ticker' });
+                      setActiveTool('scroll');
+                      setActivePanel('scroll');
+                    }}
+                  >
+                    Edit Ticker →
+                  </button>
+                </div>
+                <div className="ui-field">
+                  <label>Breaking Headline (Bottom Bar)</label>
+                  <input
+                    type="text"
+                    value={project.headline.title}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onChange((p) => ({
+                        ...p,
+                        headline: { ...p.headline, title: val },
+                        audio: { ...p.audio, ttsScript: val },
+                      }));
+                    }}
+                  />
+                </div>
+                <div className="ui-grid-2">
+                  <div className="ui-field" style={{ marginBottom: 0 }}>
+                    <label>Badge Tag</label>
+                    <input
+                      type="text"
+                      value={project.headline.badgeLabel}
+                      onChange={(e) =>
+                        onChange((p) => ({
+                          ...p,
+                          headline: { ...p.headline, badgeLabel: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="ui-field" style={{ marginBottom: 0 }}>
+                    <label>Top Header Strip</label>
+                    <input
+                      type="text"
+                      value={project.topBar.text}
+                      onChange={(e) =>
+                        onChange((p) => ({
+                          ...p,
+                          topBar: { ...p.topBar, text: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                {(project.layoutVariant === 'right-story' ||
+                  project.layoutVariant === 'right-story-pip' ||
+                  project.layoutVariant === 'story-full' ||
+                  Boolean(project.customZones?.storyPanel)) && (
+                  <div className="ui-field" style={{ marginTop: 8, marginBottom: 0 }}>
+                    <label>Right Story Summary Panel</label>
+                    <textarea
+                      rows={2}
+                      value={project.headline.storyBody}
+                      onChange={(e) =>
+                        onChange((p) => ({
+                          ...p,
+                          headline: { ...p.headline, storyBody: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
               {project.mainMedia.type === 'demo' &&
               !project.pipMedia.url &&
               !project.introOutro?.introMediaUrl &&
               !project.introOutro?.outroMediaUrl ? (
-                  <div className="studio-no-data-card">
-                  <Inbox size={44} strokeWidth={1.3} color="#cbd5e1" style={{ marginBottom: 8 }} />
-                  <div style={{ fontSize: 15, fontWeight: 600, color: '#9ca3af', marginBottom: 10 }}>
-                    No Data
+                <div className="studio-no-data-card">
+                  <Inbox size={40} strokeWidth={1.3} color="#cbd5e1" style={{ marginBottom: 6 }} />
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#64748b', marginBottom: 6 }}>
+                    Ready for Photo or Video
                   </div>
-                  <p style={{ fontSize: 12, color: '#9ca3af', margin: '0 0 12px', maxWidth: 260 }}>
-                    Tap <strong>+ Add Video</strong> or <strong>Quick pick file</strong> above, or tap any <strong>✎</strong> icon on the screen to edit headlines & tools.
+                  <p style={{ fontSize: 12, color: '#9ca3af', margin: '0 0 12px', maxWidth: 270 }}>
+                    Tap <strong>+ Add Video</strong> above, or pick 2–8 photos for a slideshow.
                   </p>
                   <label className="studio-pill-btn" style={{ cursor: 'pointer', color: '#5b21b6', borderColor: '#c4b5fd' }}>
                     <ImageIcon size={13} /> + Multi-Photo Slideshow (2-8 Photos)
@@ -2321,10 +2401,18 @@ export const EditorScreen: React.FC<Props> = ({
                   </label>
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div className="ui-card">
-                    <div className="ui-card-title">
-                      <span>Main Clip ({project.mainMedia.type.toUpperCase()})</span>
+                <div className="ui-card" style={{ marginBottom: 0 }}>
+                  <div className="ui-card-title">
+                    <span>Media Clip ({project.mainMedia.type.toUpperCase()})</span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="ui-btn primary"
+                        style={{ minHeight: 28, padding: '4px 10px', fontSize: 11.5 }}
+                        onClick={() => mainFileInputRef.current?.click()}
+                      >
+                        Replace
+                      </button>
                       <button
                         type="button"
                         className="ui-btn"
@@ -2339,45 +2427,45 @@ export const EditorScreen: React.FC<Props> = ({
                         Clear
                       </button>
                     </div>
-                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                      {project.mainMedia.name}
-                    </div>
-                    <div className="ui-pill-row" style={{ marginBottom: 8 }}>
-                      {(['cover', 'contain', 'blur-bg'] as MediaFitMode[]).map((fit) => (
-                        <button
-                          key={fit}
-                          type="button"
-                          className={`ui-pill ${project.mainMedia.fitMode === fit ? 'active' : ''}`}
-                          onClick={() =>
-                            onChange((p) => ({ ...p, mainMedia: { ...p.mainMedia, fitMode: fit } }))
-                          }
-                        >
-                          {fit === 'blur-bg' ? 'Blur Backdrop' : fit.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-                    {project.mainMedia.type === 'video' && (
-                      <div className="ui-field" style={{ marginBottom: 0 }}>
-                        <label>Playback Speed: {project.mainMedia.playbackRate ?? 1}x</label>
-                        <input
-                          type="range"
-                          min={0.5}
-                          max={2}
-                          step={0.25}
-                          value={project.mainMedia.playbackRate ?? 1}
-                          onChange={(e) =>
-                            onChange((p) => ({
-                              ...p,
-                              mainMedia: { ...p.mainMedia, playbackRate: parseFloat(e.target.value) },
-                            }))
-                          }
-                        />
-                      </div>
-                    )}
                   </div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, color: 'var(--muted)' }}>
+                    {project.mainMedia.name}
+                  </div>
+                  <div className="ui-pill-row" style={{ marginBottom: 8 }}>
+                    {(['cover', 'contain', 'blur-bg'] as MediaFitMode[]).map((fit) => (
+                      <button
+                        key={fit}
+                        type="button"
+                        className={`ui-pill ${project.mainMedia.fitMode === fit ? 'active' : ''}`}
+                        onClick={() =>
+                          onChange((p) => ({ ...p, mainMedia: { ...p.mainMedia, fitMode: fit } }))
+                        }
+                      >
+                        {fit === 'blur-bg' ? 'Blur Backdrop' : fit.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                  {project.mainMedia.type === 'video' && (
+                    <div className="ui-field" style={{ marginBottom: 0 }}>
+                      <label>Playback Speed: {project.mainMedia.playbackRate ?? 1}x</label>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2}
+                        step={0.25}
+                        value={project.mainMedia.playbackRate ?? 1}
+                        onChange={(e) =>
+                          onChange((p) => ({
+                            ...p,
+                            mainMedia: { ...p.mainMedia, playbackRate: parseFloat(e.target.value) },
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               )}
-            </>
+            </div>
           ) : (
             <>
               <div className="tool-inspector-head">

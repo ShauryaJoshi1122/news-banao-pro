@@ -25,6 +25,12 @@ import {
   Vote,
   X,
 } from 'lucide-react';
+import {
+  ALL_LANGUAGE_CODES,
+  AppLanguageCode,
+  detectTextLanguage,
+  LANGUAGE_PACKS,
+} from '../i18n/languages';
 import { AspectRatio, NewsCategory, NewsProjectState, ThemeVariantItem } from '../types';
 import { LayoutMiniPreview } from './ThemeDetailScreen';
 
@@ -57,6 +63,8 @@ interface Props {
   announcementText?: string | null;
   announcementColor?: string;
   userName?: string;
+  appLang: AppLanguageCode;
+  onChangeAppLang: (code: AppLanguageCode) => void;
   defaultBrandName?: string;
   defaultBrandLogo?: string | null;
   onOpenBrandDefaults: () => void;
@@ -82,6 +90,8 @@ export const HomeScreen: React.FC<Props> = ({
   announcementText,
   announcementColor,
   userName,
+  appLang,
+  onChangeAppLang,
   defaultBrandName,
   defaultBrandLogo,
   onOpenBrandDefaults,
@@ -97,7 +107,9 @@ export const HomeScreen: React.FC<Props> = ({
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [ratioFilter, setRatioFilter] = useState<'ALL' | AspectRatio>('ALL');
+  const [langFilter, setLangFilter] = useState<'ALL' | AppLanguageCode>('ALL');
 
+  const pack = LANGUAGE_PACKS[appLang] || LANGUAGE_PACKS.en;
   const q = searchQuery.trim().toLowerCase();
   const filteredCategories = q
     ? categories.filter((c) => c.label.toLowerCase().includes(q))
@@ -108,12 +120,25 @@ export const HomeScreen: React.FC<Props> = ({
   const filteredVariants = variants.filter((v) => {
     const matchesRatio = ratioFilter === 'ALL' || v.aspectRatio === ratioFilter;
     if (!matchesRatio) return false;
+    if (langFilter !== 'ALL') {
+      const detected =
+        (v.trendLanguage as AppLanguageCode | undefined) ||
+        detectTextLanguage(`${v.title} ${v.bottomHeadline}`) ||
+        'en';
+      if (langFilter === 'mr') {
+        const isDevanagari = detected === 'hi' || detected === 'mr';
+        if (!isDevanagari && v.trendLanguage !== 'mr') return false;
+      } else if (detected !== langFilter) {
+        return false;
+      }
+    }
     if (!q) return true;
     return (
       v.title.toLowerCase().includes(q) ||
       v.subtitle.toLowerCase().includes(q) ||
       v.category.toLowerCase().includes(q) ||
-      v.topHeadline.toLowerCase().includes(q)
+      v.topHeadline.toLowerCase().includes(q) ||
+      v.bottomHeadline.toLowerCase().includes(q)
     );
   });
 
@@ -160,23 +185,37 @@ export const HomeScreen: React.FC<Props> = ({
             }}
           >
             <span style={{ width: 6, height: 6, borderRadius: 999, background: '#16a34a' }} />
-            Studio Ready
+            {pack.ui.studioReady}
           </span>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onSyncTemplates}
-          title="Refresh templates now"
-          aria-label="Refresh templates"
-        >
-          <RefreshCw
-            size={18}
-            style={{
-              animation: isSyncingTemplates ? 'spin 0.9s linear infinite' : undefined,
-            }}
-          />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <select
+            aria-label="App Language"
+            className="lang-select-pill"
+            value={appLang}
+            onChange={(e) => onChangeAppLang(e.target.value as AppLanguageCode)}
+          >
+            {ALL_LANGUAGE_CODES.map((code) => (
+              <option key={code} value={code}>
+                {LANGUAGE_PACKS[code].shortLabel}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onSyncTemplates}
+            title="Refresh templates now"
+            aria-label="Refresh templates"
+          >
+            <RefreshCw
+              size={18}
+              style={{
+                animation: isSyncingTemplates ? 'spin 0.9s linear infinite' : undefined,
+              }}
+            />
+          </button>
+        </div>
       </header>
 
       <div className="scroll-body">
@@ -242,28 +281,28 @@ export const HomeScreen: React.FC<Props> = ({
                 }}
               >
                 <span style={{ width: 6, height: 6, borderRadius: 999, background: '#ef4444' }} />
-                Broadcast News Studio
+                {pack.ui.heroTag}
               </div>
               <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25 }}>
-                {userName ? `Ready to broadcast, ${userName.split(' ')[0]}` : 'Create TV-Grade News Bulletins'}
+                {userName ? `${pack.ui.heroHeading} — ${userName.split(' ')[0]}` : pack.ui.heroHeading}
               </div>
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.78)', marginTop: 2 }}>
-                {variants.length} live templates • Chroma key, breaking tickers & multi-track audio
+                {variants.length} {pack.ui.heroSub}
               </div>
             </div>
 
             <div className="studio-hero-actions">
               <button type="button" className="hero-cta-primary" onClick={() => onCreateQuick('16:9')}>
-                <Plus size={15} /> Blank 16:9 HD
+                <Plus size={15} /> {pack.ui.blank169}
               </button>
               <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('9:16')}>
-                9:16 Reels
+                {pack.ui.reels916}
               </button>
               <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('1:1')}>
-                1:1 Square
+                {pack.ui.square11}
               </button>
               <button type="button" className="hero-cta-ghost" onClick={() => onCreateQuick('4:5')}>
-                4:5 Social
+                {pack.ui.social45}
               </button>
               <button
                 type="button"
@@ -285,7 +324,7 @@ export const HomeScreen: React.FC<Props> = ({
                     }}
                   />
                 )}
-                <span>Channel: {defaultBrandName || 'Set Logo'}</span>
+                <span>{pack.ui.channelLabel}: {defaultBrandName || 'Logo'}</span>
               </button>
             </div>
           </div>
@@ -296,7 +335,7 @@ export const HomeScreen: React.FC<Props> = ({
           <Search size={16} color="#8f8488" />
           <input
             type="text"
-            placeholder="Search news templates, Shorts, Sports, Hindi..."
+            placeholder={pack.ui.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
@@ -320,24 +359,29 @@ export const HomeScreen: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Quick Topic Chips + Format Filter */}
+        {/* Language Filter Strip + Format Filter */}
         <div className="zone-strip" style={{ marginBottom: 8 }}>
-          {['Breaking', 'Shorts', 'Sports', 'Election', 'Market', 'Festivals', 'Hindi'].map((kw) => (
+          <button
+            type="button"
+            className={`ui-pill ${langFilter === 'ALL' ? 'active' : ''}`}
+            style={{ flexShrink: 0 }}
+            onClick={() => setLangFilter('ALL')}
+          >
+            {pack.ui.allLanguages}
+          </button>
+          {ALL_LANGUAGE_CODES.map((code) => (
             <button
-              key={kw}
+              key={code}
               type="button"
-              className={`ui-pill ${searchQuery.toLowerCase() === kw.toLowerCase() ? 'active' : ''}`}
-              style={{ flexShrink: 0, fontSize: 11, padding: '3px 10px', minHeight: 0 }}
-              onClick={() =>
-                setSearchQuery((curr) => (curr.toLowerCase() === kw.toLowerCase() ? '' : kw))
-              }
+              className={`ui-pill ${langFilter === code ? 'active' : ''}`}
+              style={{ flexShrink: 0 }}
+              onClick={() => setLangFilter((curr) => (curr === code ? 'ALL' : code))}
             >
-              {kw}
+              {LANGUAGE_PACKS[code].nativeName}
             </button>
           ))}
         </div>
 
-        {/* Format Quick Filter + Sync Info */}
         <div
           style={{
             display: 'flex',
@@ -351,7 +395,7 @@ export const HomeScreen: React.FC<Props> = ({
           <div className="zone-strip" style={{ flex: 1, minWidth: 200 }}>
             {(
               [
-                { id: 'ALL', label: 'All Formats' },
+                { id: 'ALL', label: pack.ui.allFormats },
                 { id: '16:9', label: '16:9 HD' },
                 { id: '9:16', label: '9:16 Shorts' },
                 { id: '1:1', label: '1:1 Square' },
@@ -362,7 +406,7 @@ export const HomeScreen: React.FC<Props> = ({
                 key={f.id}
                 type="button"
                 className={`ui-pill ${ratioFilter === f.id ? 'active' : ''}`}
-                style={{ flexShrink: 0, fontSize: 11.5, padding: '4px 11px' }}
+                style={{ flexShrink: 0 }}
                 onClick={() => setRatioFilter(f.id)}
               >
                 {f.label}
@@ -440,7 +484,7 @@ export const HomeScreen: React.FC<Props> = ({
             <span className="section-icon">
               <LayoutGrid size={14} />
             </span>
-            <span>Categories</span>
+            <span>{pack.ui.categoriesTitle}</span>
           </div>
         </div>
 
@@ -474,7 +518,7 @@ export const HomeScreen: React.FC<Props> = ({
               className="soft-pill-btn"
               onClick={() => setShowAllCategories((v) => !v)}
             >
-              {showAllCategories ? 'Show Less' : `See All ${categories.length}`}
+              {showAllCategories ? pack.ui.showLess : `${pack.ui.seeAll} (${categories.length})`}
             </button>
           </div>
         )}
@@ -522,7 +566,7 @@ export const HomeScreen: React.FC<Props> = ({
                   className="maroon-pill-btn"
                   onClick={() => onOpenTheme(col.id, col.title)}
                 >
-                  See All
+                  {pack.ui.seeAll}
                 </button>
               </div>
 

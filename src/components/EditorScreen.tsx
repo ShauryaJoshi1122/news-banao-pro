@@ -69,6 +69,7 @@ import {
   TextLayer,
   ThemeVariantItem,
 } from '../types';
+import { ALL_LANGUAGE_CODES, AppLanguageCode, LANGUAGE_PACKS } from '../i18n/languages';
 import { StepThemePicker } from './StepThemePicker';
 import { ZoneCheckModal } from './ZoneCheckModal';
 
@@ -122,6 +123,7 @@ interface Props {
   favourites?: string[];
   customFrames?: CustomFrameItem[];
   isAdmin?: boolean;
+  appLang?: AppLanguageCode;
   onToggleFavourite?: (id: string) => void;
 }
 
@@ -183,8 +185,10 @@ export const EditorScreen: React.FC<Props> = ({
   favourites = [],
   customFrames = [],
   isAdmin = false,
+  appLang = 'en',
   onToggleFavourite,
 }) => {
+  const [sampleLangTab, setSampleLangTab] = useState<AppLanguageCode>(appLang);
   const [studioStep, setStudioStep] = useState<'step1' | 'step2'>('step1');
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [activePanel, setActivePanel] = useState<'clips' | EditorTool>('clips');
@@ -212,7 +216,7 @@ export const EditorScreen: React.FC<Props> = ({
     return ['BREAKING NEWS: ताज़ा अपडेट', 'LIVE GROUND REPORT'];
   });
 
-  const [fmtFont, setFmtFont] = useState<'Inter' | 'Oswald' | 'Noto Sans Devanagari'>('Inter');
+  const [fmtFont, setFmtFont] = useState<string>('Inter');
   const [fmtSize, setFmtSize] = useState(53);
   const [fmtColor, setFmtColor] = useState('#ffffff');
   const [fmtBgColor, setFmtBgColor] = useState('#7e2d40');
@@ -2201,6 +2205,71 @@ export const EditorScreen: React.FC<Props> = ({
             </div>
           )}
 
+          {!keyboardOpen && (
+            <div className="zone-strip" style={{ marginBottom: 8 }}>
+              <button
+                type="button"
+                className={`ui-pill ${selectedTarget?.kind === 'lower-headline' ? 'active' : ''}`}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  onSelectTarget({ kind: 'lower-headline' });
+                  setActiveTool('sticker');
+                  setActivePanel('sticker');
+                }}
+              >
+                Headline
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${selectedTarget?.kind === 'top-bar' ? 'active' : ''}`}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  onSelectTarget({ kind: 'top-bar' });
+                  setActiveTool('sticker');
+                  setActivePanel('sticker');
+                }}
+              >
+                Top Strip
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${selectedTarget?.kind === 'ticker' ? 'active' : ''}`}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  onSelectTarget({ kind: 'ticker' });
+                  setActiveTool('scroll');
+                  setActivePanel('scroll');
+                }}
+              >
+                Ticker Scroll
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${selectedTarget?.kind === 'logo' ? 'active' : ''}`}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  onSelectTarget({ kind: 'logo' });
+                  setActiveTool('logo');
+                  setActivePanel('logo');
+                }}
+              >
+                Channel Logo
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${activePanel === 'voice' ? 'active' : ''}`}
+                style={{ flexShrink: 0 }}
+                onClick={() => {
+                  onSelectTarget(null);
+                  setActiveTool('voice');
+                  setActivePanel('voice');
+                }}
+              >
+                Voice / TTS
+              </button>
+            </div>
+          )}
+
           {(keyboardOpen || isPreviewCollapsed) && (
             <div
               style={{
@@ -2359,14 +2428,21 @@ export const EditorScreen: React.FC<Props> = ({
                   className="fmt-chip"
                   value={activeLayer?.fontFamily ?? fmtFont}
                   onChange={(e) => {
-                    const f = e.target.value as TextLayer['fontFamily'];
-                    setFmtFont(f);
+                    const f = e.target.value;
+                    setFmtFont(f as TextLayer['fontFamily']);
                     updateSelectedLayer({ fontFamily: f });
                   }}
                 >
-                  <option value="Inter">Arial / Sans</option>
-                  <option value="Oswald">Headline Bold</option>
-                  <option value="Noto Sans Devanagari">Hindi / देवनागरी</option>
+                  <option value="Inter">Inter / Sans (Global)</option>
+                  <option value="Oswald">Oswald Bold (TV Studio)</option>
+                  <option value="Noto Sans Devanagari">हिन्दी / मराठी (Devanagari)</option>
+                  <option value="Noto Sans Gujarati">ગુજરાતી (Gujarati)</option>
+                  <option value="Noto Sans Gurmukhi">ਪੰਜਾਬੀ (Gurmukhi)</option>
+                  <option value="Noto Sans Bengali">বাংলা (Bengali)</option>
+                  <option value="Noto Sans Tamil">தமிழ் (Tamil)</option>
+                  <option value="Noto Sans Telugu">తెలుగు (Telugu)</option>
+                  <option value="Noto Sans Kannada">ಕನ್ನಡ (Kannada)</option>
+                  <option value="Noto Sans Malayalam">മലയാളം (Malayalam)</option>
                 </select>
 
                 <button
@@ -2823,7 +2899,20 @@ export const EditorScreen: React.FC<Props> = ({
 
               {textSubTab === 'stock' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {STOCK_NEWS_LINES.map((line) => (
+                  <div className="zone-strip" style={{ marginBottom: 2 }}>
+                    {ALL_LANGUAGE_CODES.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        className={`ui-pill ${sampleLangTab === code ? 'active' : ''}`}
+                        style={{ flexShrink: 0 }}
+                        onClick={() => setSampleLangTab(code)}
+                      >
+                        {LANGUAGE_PACKS[code].nativeName}
+                      </button>
+                    ))}
+                  </div>
+                  {(LANGUAGE_PACKS[sampleLangTab]?.sampleLines ?? STOCK_NEWS_LINES).map((line) => (
                     <div
                       key={line}
                       className="ui-card"
@@ -2839,12 +2928,20 @@ export const EditorScreen: React.FC<Props> = ({
                       <button
                         type="button"
                         className="maroon-pill-btn"
-                        onClick={() =>
+                        onClick={() => {
+                          const lp = LANGUAGE_PACKS[sampleLangTab] || LANGUAGE_PACKS.en;
                           onChange((p) => ({
                             ...p,
-                            headline: { ...p.headline, title: line },
-                          }))
-                        }
+                            headline: {
+                              ...p.headline,
+                              title: line,
+                              badgeLabel: lp.breakingBadge,
+                              fontFamily: lp.fontFamily,
+                            },
+                            ticker: { ...p.ticker, text: `${line} • ${lp.tickerSuffix}` },
+                            audio: { ...p.audio, ttsLang: lp.ttsLang, ttsScript: line },
+                          }));
+                        }}
                       >
                         Apply
                       </button>
@@ -3078,8 +3175,16 @@ export const EditorScreen: React.FC<Props> = ({
                       background: '#fff',
                     }}
                   >
-                    <option value="hi-IN">Hindi (hi-IN)</option>
                     <option value="en-IN">English (India)</option>
+                    <option value="hi-IN">हिन्दी Hindi (hi-IN)</option>
+                    <option value="gu-IN">ગુજરાતી Gujarati (gu-IN)</option>
+                    <option value="mr-IN">मराठी Marathi (mr-IN)</option>
+                    <option value="pa-IN">ਪੰਜਾਬੀ Punjabi (pa-IN)</option>
+                    <option value="bn-IN">বাংলা Bengali (bn-IN)</option>
+                    <option value="ta-IN">தமிழ் Tamil (ta-IN)</option>
+                    <option value="te-IN">తెలుగు Telugu (te-IN)</option>
+                    <option value="kn-IN">ಕನ್ನಡ Kannada (kn-IN)</option>
+                    <option value="ml-IN">മലയാളം Malayalam (ml-IN)</option>
                     <option value="en-US">English (US)</option>
                   </select>
                   <button type="button" className="ui-btn primary" onClick={toggleTts}>

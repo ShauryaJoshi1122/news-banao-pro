@@ -1826,6 +1826,11 @@ export default function App() {
             setIsPlaying(true);
             setScreen('render');
           }}
+          variants={variants}
+          categories={categories}
+          favourites={favourites}
+          customFrames={customFrames}
+          onToggleFavourite={handleToggleFavourite}
         />
       )}
 

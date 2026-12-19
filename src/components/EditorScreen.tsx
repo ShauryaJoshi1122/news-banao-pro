@@ -11,7 +11,9 @@ import {
   Download,
   Grid3X3,
   Image as ImageIcon,
+  Inbox,
   Layers,
+  ListChecks,
   Maximize2,
   Mic,
   MoveHorizontal,
@@ -36,29 +38,36 @@ import {
   Upload,
   Video,
   Volume2,
+  VolumeX,
   Wand2,
   X,
 } from 'lucide-react';
 import { getCanvasLayoutBoxes, getSequenceTotalSeconds, hitTestCanvas } from '../engine/canvasRenderer';
 import {
   COLOR_THEMES,
+  NEWS_CATEGORIES,
   RESOLUTION_MAP,
   STOCK_NEWS_LINES,
   THEME_VARIANTS,
   WATERMARK_BADGES,
 } from '../templates/presets';
+import { STOCK_SCENES } from '../templates/stockScenes';
 import {
   BgmType,
+  CustomFrameItem,
   EditableTarget,
   EditorTool,
   LayoutVariant,
   MediaFitMode,
+  NewsCategory,
   NewsProjectState,
   PipPosition,
   ResolutionPreset,
   TemplateSequenceItem,
   TextLayer,
+  ThemeVariantItem,
 } from '../types';
+import { StepThemePicker } from './StepThemePicker';
 
 interface Props {
   project: NewsProjectState;
@@ -105,12 +114,24 @@ interface Props {
   onTakeSnapshot: () => void;
   onShareExport: () => void;
   onOpenRenderScreen: () => void;
+  variants?: ThemeVariantItem[];
+  categories?: NewsCategory[];
+  favourites?: string[];
+  customFrames?: CustomFrameItem[];
+  onToggleFavourite?: (id: string) => void;
 }
 
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatTimecode(sec: number): string {
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const secs = Math.floor(sec % 60);
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.00`;
 }
 
 export const EditorScreen: React.FC<Props> = ({
@@ -153,8 +174,17 @@ export const EditorScreen: React.FC<Props> = ({
   onTakeSnapshot,
   onShareExport,
   onOpenRenderScreen,
+  variants = THEME_VARIANTS,
+  categories = NEWS_CATEGORIES,
+  favourites = [],
+  customFrames = [],
+  onToggleFavourite,
 }) => {
+  const [studioStep, setStudioStep] = useState<'step1' | 'step2'>('step1');
+  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [activePanel, setActivePanel] = useState<'clips' | EditorTool>('clips');
   const [activeTool, setActiveTool] = useState<EditorTool>('sticker');
+  const [showQuickPickModal, setShowQuickPickModal] = useState(false);
   const [selectedPresetToAppend, setSelectedPresetToAppend] = useState<string>(
     THEME_VARIANTS[0]?.id || ''
   );
@@ -245,14 +275,193 @@ export const EditorScreen: React.FC<Props> = ({
   const selectedLayerId = selectedTarget?.kind === 'text-layer' ? selectedTarget.id : null;
   const activeLayer = project.textLayers.find((l) => l.id === selectedLayerId) ?? null;
 
-  // Compute exact center of mainMedia box so the pencil button always sits inside the video slot
-  const mainBoxCenter = useMemo(() => {
+  // Compute exact normalized positions for on-canvas pencil edit badges
+  const canvasBoxPositions = useMemo(() => {
     const boxes = getCanvasLayoutBoxes(project);
-    if (!boxes.mainMedia) return { left: '50%', top: '45%', visible: false };
-    const cx = ((boxes.mainMedia.x + boxes.mainMedia.w / 2) / boxes.W) * 100;
-    const cy = ((boxes.mainMedia.y + boxes.mainMedia.h / 2) / boxes.H) * 100;
-    return { left: `${cx}%`, top: `${cy}%`, visible: true };
+    const toPct = (b: { x: number; y: number; w: number; h: number } | null) =>
+      b
+        ? {
+            left: `${((b.x + b.w / 2) / boxes.W) * 100}%`,
+            top: `${((b.y + b.h / 2) / boxes.H) * 100}%`,
+            visible: true,
+          }
+        : { left: '50%', top: '50%', visible: false };
+    return {
+      mainMedia: toPct(boxes.mainMedia),
+      topBar: toPct(boxes.topBar),
+      liveBadge: toPct(boxes.liveBadge),
+      lowerHeadline: toPct(boxes.lowerHeadline),
+    };
   }, [project]);
+  const mainBoxCenter = canvasBoxPositions.mainMedia;
+
+  const projectSlides = project.templateSequence ?? [];
+  const totalSlideTabs = Math.max(1, projectSlides.length);
+
+  const makeSlideItemFromProject = (p: NewsProjectState, title?: string): TemplateSequenceItem => ({
+    id: `seq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: title || p.name || 'Slide',
+    durationSec: 5,
+    layoutVariant: p.layoutVariant,
+    frameStyle: p.frameStyle,
+    topText: p.topBar.text,
+    headlineBadge: p.headline.badgeLabel,
+    headlineTitle: p.headline.title,
+    storyBody: p.headline.storyBody,
+    accentColor: p.headline.badgeBg,
+    bannerBg: p.headline.bannerBg,
+    bannerTextColor: p.headline.textColor,
+    sceneMediaUrl: p.mainMedia.type === 'image' ? p.mainMedia.url : null,
+  });
+
+  const handleSelectSlide = (idx: number) => {
+    setActiveSlideIdx(idx);
+    const slide = projectSlides[idx];
+    if (slide) {
+      onChange((p) => ({
+        ...p,
+        layoutVariant: slide.layoutVariant,
+        frameStyle: slide.frameStyle,
+        topBar: { ...p.topBar, text: slide.topText, bgColor: slide.accentColor },
+        headline: {
+          ...p.headline,
+          badgeLabel: slide.headlineBadge,
+          title: slide.headlineTitle,
+          storyBody: slide.storyBody,
+          badgeBg: slide.accentColor,
+          bannerBg: slide.bannerBg,
+          textColor: slide.bannerTextColor,
+        },
+      }));
+    }
+    setStudioStep('step1');
+  };
+
+  const handleAddSlide = () => {
+    const newIdx = projectSlides.length === 0 ? 1 : projectSlides.length;
+    onChange((p) => {
+      const existing = p.templateSequence ?? [];
+      const baseList = existing.length > 0 ? existing : [makeSlideItemFromProject(p, 'Slide 1')];
+      const added = makeSlideItemFromProject(p, `Slide ${baseList.length + 1}`);
+      return {
+        ...p,
+        sequenceEnabled: true,
+        templateSequence: [...baseList, added],
+      };
+    });
+    setActiveSlideIdx(newIdx);
+    setStudioStep('step2');
+  };
+
+  const handleDuplicateSlide = () => {
+    const nextIdx = projectSlides.length === 0 ? 1 : activeSlideIdx + 1;
+    onChange((p) => {
+      const existing = p.templateSequence ?? [];
+      const baseList = existing.length > 0 ? existing : [makeSlideItemFromProject(p, 'Slide 1')];
+      const src = baseList[Math.min(activeSlideIdx, baseList.length - 1)];
+      const clone: TemplateSequenceItem = {
+        ...src,
+        id: `seq-${Date.now()}`,
+        title: `${src.title} Copy`,
+      };
+      const out = [...baseList];
+      out.splice(nextIdx, 0, clone);
+      return {
+        ...p,
+        sequenceEnabled: true,
+        templateSequence: out,
+      };
+    });
+    setActiveSlideIdx(nextIdx);
+  };
+
+  const handleDeleteSlide = () => {
+    if (projectSlides.length > 1) {
+      const nextIdx = Math.max(0, activeSlideIdx - 1);
+      onChange((p) => {
+        const list = (p.templateSequence ?? []).filter((_, idx) => idx !== activeSlideIdx);
+        return {
+          ...p,
+          templateSequence: list,
+          sequenceEnabled: list.length > 1,
+        };
+      });
+      setActiveSlideIdx(nextIdx);
+    } else {
+      onChange((p) => ({
+        ...p,
+        templateSequence: [],
+        sequenceEnabled: false,
+        mainMedia: {
+          ...p.mainMedia,
+          type: 'demo',
+          url: null,
+          slideshowUrls: [],
+          name: 'Blank Studio Scene',
+        },
+      }));
+      setActiveSlideIdx(0);
+      setActivePanel('clips');
+    }
+  };
+
+  const handleApplyStep2Template = (v: ThemeVariantItem) => {
+    onChange((p) => {
+      const seq = p.templateSequence ?? [];
+      const updatedSeq =
+        seq.length > 0
+          ? seq.map((it, idx) =>
+              idx === activeSlideIdx
+                ? {
+                    ...it,
+                    title: v.title,
+                    layoutVariant: v.layoutVariant,
+                    frameStyle: v.frameStyle ?? 'none',
+                    topText: v.topHeadline,
+                    headlineBadge: v.badgeLabel ?? it.headlineBadge,
+                    headlineTitle: v.bottomHeadline,
+                    storyBody: v.storyBody ?? it.storyBody,
+                    accentColor: v.accentColor,
+                    bannerBg: v.bannerBg,
+                    bannerTextColor: v.bannerTextColor ?? '#ffffff',
+                  }
+                : it
+            )
+          : seq;
+      return {
+        ...p,
+        name: v.title,
+        themeId: v.themeId,
+        layoutVariant: v.layoutVariant,
+        frameStyle: v.frameStyle ?? p.frameStyle,
+        topBar: {
+          ...p.topBar,
+          bgColor: v.accentColor,
+          text: v.topHeadline || p.topBar.text,
+        },
+        headline: {
+          ...p.headline,
+          badgeLabel: v.badgeLabel ?? p.headline.badgeLabel,
+          badgeBg: v.accentColor,
+          bannerBg: v.bannerBg,
+          textColor: v.bannerTextColor ?? p.headline.textColor,
+          title: v.bottomHeadline || p.headline.title,
+          storyBody: v.storyBody ?? p.headline.storyBody,
+          storyBgTop: v.accentColor,
+          captionBg: v.accentColor,
+        },
+        ticker: { ...p.ticker, labelBg: v.accentColor },
+        templateSequence: updatedSeq,
+      };
+    });
+    setStudioStep('step1');
+  };
+
+  const openToolPanel = (tool: EditorTool) => {
+    setActiveTool(tool);
+    setActivePanel((curr) => (curr === tool ? 'clips' : tool));
+    setStudioStep('step1');
+  };
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -277,19 +486,31 @@ export const EditorScreen: React.FC<Props> = ({
     if (target.kind === 'text-layer') {
       dragRef.current = { kind: 'text-layer', id: target.id, moved: false };
       setActiveTool('sticker');
+      setActivePanel('sticker');
       setShowLayerPosControls(true);
     } else if (target.kind === 'sticker-image') {
       dragRef.current = { kind: 'sticker-image', moved: false };
       setActiveTool('sticker');
+      setActivePanel('sticker');
     } else if (target.kind === 'pip-media') {
       dragRef.current = { kind: 'pip-media', moved: false };
       setActiveTool('lband');
+      setActivePanel('lband');
     } else {
       dragRef.current = null;
-      if (target.kind === 'ticker') setActiveTool('scroll');
-      else if (target.kind === 'logo' || target.kind === 'live-badge') setActiveTool('logo');
-      else if (target.kind === 'lband') setActiveTool('lband');
-      else setActiveTool('sticker');
+      if (target.kind === 'ticker') {
+        setActiveTool('scroll');
+        setActivePanel('scroll');
+      } else if (target.kind === 'logo' || target.kind === 'live-badge') {
+        setActiveTool('logo');
+        setActivePanel('logo');
+      } else if (target.kind === 'lband') {
+        setActiveTool('lband');
+        setActivePanel('lband');
+      } else {
+        setActiveTool('sticker');
+        setActivePanel('sticker');
+      }
     }
   };
 
@@ -1274,12 +1495,32 @@ export const EditorScreen: React.FC<Props> = ({
         onChange={handleMainUpload}
       />
 
-      {/* Editor Top Bar */}
-      <header className="editor-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
-            <ArrowLeft size={21} />
+      {/* Royal Purple Studio Header (Matching Step-1 / Step-2 Studio) */}
+      <header className="editor-header studio-purple-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onBack}
+            aria-label="Home"
+            title="Home"
+            style={{ width: 'auto', padding: '4px 6px', gap: 4, display: 'inline-flex', alignItems: 'center' }}
+          >
+            <ArrowLeft size={20} />
+            <span style={{ fontSize: 14, fontWeight: 700 }}>Home</span>
           </button>
+
+          <button
+            type="button"
+            className="studio-header-step-btn"
+            onClick={() => setStudioStep((s) => (s === 'step1' ? 'step2' : 'step1'))}
+            title="Switch between Step-1 Edit Studio & Step-2 Templates"
+          >
+            <span>Step-{activeSlideIdx + 1}</span>
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <button
             type="button"
             className="icon-btn"
@@ -1287,7 +1528,7 @@ export const EditorScreen: React.FC<Props> = ({
             disabled={!canUndo}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            style={{ width: 30, height: 30, opacity: canUndo ? 1 : 0.35 }}
+            style={{ width: 32, height: 32, opacity: canUndo ? 1 : 0.4 }}
           >
             <Undo2 size={16} />
           </button>
@@ -1298,13 +1539,93 @@ export const EditorScreen: React.FC<Props> = ({
             disabled={!canRedo}
             title="Redo (Ctrl+Y)"
             aria-label="Redo"
-            style={{ width: 30, height: 30, opacity: canRedo ? 1 : 0.35 }}
+            style={{ width: 32, height: 32, opacity: canRedo ? 1 : 0.4 }}
           >
             <Redo2 size={16} />
           </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={handleDeleteSlide}
+            title={projectSlides.length > 1 ? 'Delete Current Slide' : 'Reset Media'}
+            aria-label="Delete Slide"
+            style={{ width: 32, height: 32 }}
+          >
+            <Trash2 size={17} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={handleDuplicateSlide}
+            title="Duplicate Slide"
+            aria-label="Duplicate Slide"
+            style={{ width: 32, height: 32 }}
+          >
+            <Copy size={16} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={handleAddSlide}
+            title="Add New Slide (Step-2)"
+            aria-label="Add Slide"
+            style={{ width: 32, height: 32 }}
+          >
+            <Plus size={20} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onSaveProject}
+            title="Save Draft"
+            aria-label="Save Draft"
+            style={{ width: 32, height: 32 }}
+          >
+            <Save size={16} />
+          </button>
+          <button
+            type="button"
+            className="studio-header-export-btn"
+            onClick={onOpenRenderScreen}
+          >
+            <Upload size={14} /> Export
+          </button>
+        </div>
+      </header>
+
+      {/* Slide Tabs Strip [1] [2] ... + Resolution & Step Switcher */}
+      <div className="slide-tabs-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {Array.from({ length: totalSlideTabs }).map((_, idx) => (
+            <button
+              key={`slide-${idx}`}
+              type="button"
+              className={`slide-num-tab ${activeSlideIdx === idx ? 'active' : ''}`}
+              onClick={() => handleSelectSlide(idx)}
+            >
+              {idx + 1}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="slide-num-tab"
+            onClick={handleAddSlide}
+            title="Add Slide"
+            style={{ background: '#f5f3ff', color: '#6d28d9', border: '1px solid #ddd6fe' }}
+          >
+            +
+          </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            className={`studio-pill-btn ${studioStep === 'step2' ? 'active' : ''}`}
+            style={{ padding: '4px 10px', fontSize: 11.5 }}
+            onClick={() => setStudioStep((s) => (s === 'step1' ? 'step2' : 'step1'))}
+          >
+            <Palette size={12} /> {studioStep === 'step1' ? 'Templates' : 'Back to Editor'}
+          </button>
           <select
             className="res-select"
             value={project.resolution}
@@ -1323,31 +1644,48 @@ export const EditorScreen: React.FC<Props> = ({
               </option>
             ))}
           </select>
-          <span className="desktop-project-pill" title={`${project.channel.name} — ${project.name}`}>
-            {project.channel.name} • {project.name}
-          </span>
         </div>
+      </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onSaveProject}
-            title="Save Draft"
-            style={{ width: 32, height: 32 }}
-          >
-            <Save size={17} />
-          </button>
-          <button
-            type="button"
-            className="maroon-pill-btn"
-            onClick={onOpenRenderScreen}
-          >
-            <Upload size={14} /> Render & Export
-          </button>
-        </div>
-      </header>
-
+      {studioStep === 'step2' ? (
+        <StepThemePicker
+          variants={variants}
+          categories={categories}
+          favourites={favourites}
+          customFrames={customFrames}
+          introEnabled={Boolean(project.introOutro?.introEnabled)}
+          introMediaUrl={project.introOutro?.introMediaUrl ?? null}
+          onToggleFavourite={(id) => onToggleFavourite?.(id)}
+          onSelectTemplate={handleApplyStep2Template}
+          onAddIntroVideo={(file) => {
+            const url = URL.createObjectURL(file);
+            onChange((p) => ({
+              ...p,
+              introOutro: {
+                ...p.introOutro!,
+                introEnabled: true,
+                introMediaType: 'video',
+                introMediaUrl: url,
+                introDurationSec: p.introOutro?.introDurationSec || 3,
+              },
+            }));
+          }}
+          onClearIntro={() =>
+            onChange((p) => ({
+              ...p,
+              introOutro: {
+                ...p.introOutro!,
+                introEnabled: false,
+                introMediaUrl: null,
+              },
+            }))
+          }
+          onApplyCustomFrame={(url) => {
+            onChange((p) => ({ ...p, frameOverlayUrl: url }));
+            setStudioStep('step1');
+          }}
+        />
+      ) : (
       <div className="editor-desktop-frame">
         <div className="editor-workspace">
         {/* Interactive Preview Stage */}
@@ -1371,6 +1709,59 @@ export const EditorScreen: React.FC<Props> = ({
                 onPointerUp={handleCanvasPointerUp}
                 onPointerCancel={handleCanvasPointerUp}
               />
+
+              {/* Direct On-Canvas Pencil Badges (Matching Screenshot 1) */}
+              {canvasBoxPositions.topBar.visible && (
+                <button
+                  type="button"
+                  className="canvas-zone-pencil-badge"
+                  style={{ left: canvasBoxPositions.topBar.left, top: canvasBoxPositions.topBar.top }}
+                  title="Edit Top Header Strip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTarget({ kind: 'top-bar' });
+                    setActiveTool('sticker');
+                    setActivePanel('sticker');
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+              )}
+
+              {canvasBoxPositions.liveBadge.visible && (
+                <button
+                  type="button"
+                  className="canvas-zone-pencil-badge"
+                  style={{ left: canvasBoxPositions.liveBadge.left, top: canvasBoxPositions.liveBadge.top }}
+                  title="Edit Live / Location Badge"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTarget({ kind: 'live-badge' });
+                    setActiveTool('logo');
+                    setActivePanel('logo');
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+              )}
+
+              {canvasBoxPositions.lowerHeadline.visible && (
+                <button
+                  type="button"
+                  className="canvas-zone-pencil-badge"
+                  style={{ left: canvasBoxPositions.lowerHeadline.left, top: canvasBoxPositions.lowerHeadline.top }}
+                  title="Edit Breaking Banner Headline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectTarget({ kind: 'lower-headline' });
+                    setActiveTool('sticker');
+                    setActivePanel('sticker');
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+              )}
+
               {mainBoxCenter.visible && project.mainMedia.type === 'demo' && (
                 <button
                   type="button"
@@ -1427,10 +1818,59 @@ export const EditorScreen: React.FC<Props> = ({
               </div>
           </div>
 
+          {/* Timecode & Playback Bar */}
           <div className="transport-strip">
-            <div className="timer-chip">
-              <Timer size={15} />
-              <span>{formatClock(elapsedSeconds)}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <button
+                type="button"
+                className="studio-pill-btn active"
+                style={{ padding: '4px 10px', fontSize: 11.5 }}
+                onClick={onTogglePlay}
+              >
+                {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+                {isPlaying ? 'Pause' : 'Play'}
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${isPreviewCollapsed ? 'active' : ''}`}
+                style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}
+                onClick={() => setIsPreviewCollapsed((v) => !v)}
+                title={isPreviewCollapsed ? 'Show Stage' : 'Expand Edit Space'}
+              >
+                {isPreviewCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${showSafeGuides ? 'active' : ''}`}
+                style={{ padding: '4px 7px', display: 'inline-flex', alignItems: 'center' }}
+                onClick={onToggleSafeGuides}
+                title="Toggle Broadcast Safe Guides"
+              >
+                <Grid3X3 size={12} />
+              </button>
+              <button
+                type="button"
+                className={`ui-pill ${isFullscreenPreview ? 'active' : ''}`}
+                style={{ padding: '4px 7px', display: 'inline-flex', alignItems: 'center' }}
+                onClick={() => {
+                  setIsPreviewCollapsed(false);
+                  setIsFullscreenPreview((v) => !v);
+                }}
+                title="Expand Preview"
+              >
+                <Maximize2 size={12} />
+              </button>
+              <button
+                type="button"
+                className="studio-pill-btn"
+                style={{ padding: '4px 9px', fontSize: 11 }}
+                onClick={() => setShowTimelineModal(true)}
+              >
+                <TrendingUp size={12} /> Tracks
+              </button>
+            </div>
+
+            <div className="timer-chip" style={{ fontSize: 14, color: '#374151', letterSpacing: '0.02em' }}>
               {renderFps > 0 && (
                 <span
                   style={{
@@ -1440,65 +1880,12 @@ export const EditorScreen: React.FC<Props> = ({
                     background: renderFps >= 25 ? '#dcfce7' : '#ffedd5',
                     padding: '2px 6px',
                     borderRadius: 999,
-                    marginLeft: 2,
                   }}
                 >
                   {renderFps} FPS
                 </span>
               )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <button
-                type="button"
-                className={`ui-pill ${isPreviewCollapsed ? 'active' : ''}`}
-                style={{ padding: '4px 9px', display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}
-                onClick={() => setIsPreviewCollapsed((v) => !v)}
-                title={isPreviewCollapsed ? 'Show Stage' : 'Expand Edit Space'}
-              >
-                {isPreviewCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-                <span>{isPreviewCollapsed ? 'Show Stage' : 'More Space'}</span>
-              </button>
-              <button
-                type="button"
-                className={`ui-pill ${showSafeGuides ? 'active' : ''}`}
-                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
-                onClick={onToggleSafeGuides}
-                title="Toggle Broadcast Safe Guides"
-              >
-                <Grid3X3 size={13} />
-              </button>
-              <button
-                type="button"
-                className={`ui-pill ${isFullscreenPreview ? 'active' : ''}`}
-                style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
-                onClick={() => {
-                  setIsPreviewCollapsed(false);
-                  setIsFullscreenPreview((v) => !v);
-                }}
-                title="Expand Preview"
-              >
-                <Maximize2 size={13} />
-              </button>
-              <button
-                type="button"
-                className="soft-pill-btn"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  padding: '6px 10px',
-                  fontSize: 12,
-                }}
-                onClick={() => setShowTimelineModal(true)}
-              >
-                <TrendingUp size={13} /> Tracks
-              </button>
-
-              <button type="button" className="maroon-pill-btn" onClick={onTogglePlay}>
-                {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-                {isPlaying ? 'Pause' : 'Preview'}
-              </button>
+              <span>{formatTimecode(elapsedSeconds)}</span>
             </div>
           </div>
 
@@ -1522,6 +1909,76 @@ export const EditorScreen: React.FC<Props> = ({
               </span>
             </div>
           )}
+
+          {/* Two-Row Tool Pill Grid (Matching Screenshot 1: BG, VO, +Logo, Scroll, +L Band, Thumbnail, Change Frame, Ex, Sticker) */}
+          <div className="studio-tool-grid">
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'bgm' ? 'active' : ''}`}
+              onClick={() => openToolPanel('bgm')}
+            >
+              <Music size={13} /> BG
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'voice' ? 'active' : ''}`}
+              onClick={() => openToolPanel('voice')}
+            >
+              <Mic size={13} /> VO
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'logo' ? 'active' : ''}`}
+              onClick={() => openToolPanel('logo')}
+            >
+              +Logo
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'scroll' ? 'active' : ''}`}
+              onClick={() => openToolPanel('scroll')}
+            >
+              <MoveHorizontal size={13} /> Scroll
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'lband' ? 'active' : ''}`}
+              onClick={() => openToolPanel('lband')}
+            >
+              +L Band
+            </button>
+            <button
+              type="button"
+              className="studio-pill-btn"
+              onClick={onTakeSnapshot}
+              title="Download Thumbnail PNG"
+            >
+              <Download size={13} /> Thumbnail
+            </button>
+            <button
+              type="button"
+              className="studio-pill-btn"
+              onClick={() => setStudioStep('step2')}
+              title="Pick Template / Change Frame"
+            >
+              <RefreshCw size={13} /> Change Frame
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'frame' ? 'active' : ''}`}
+              onClick={() => openToolPanel('frame')}
+              title="Watermark, Sequencer, Filters & Effects"
+            >
+              © Ex
+            </button>
+            <button
+              type="button"
+              className={`studio-pill-btn ${activePanel === 'sticker' ? 'active' : ''}`}
+              onClick={() => openToolPanel('sticker')}
+            >
+              <Type size={13} /> Sticker
+            </button>
+          </div>
 
           {/* Floating Quick Size/Clear Action Strip when an element is selected */}
           {selectedTarget && !keyboardOpen && !isPreviewCollapsed && (
@@ -1646,6 +2103,7 @@ export const EditorScreen: React.FC<Props> = ({
                   onClick={() => {
                     onSelectTarget(z.target);
                     setActiveTool(z.tool);
+                    setActivePanel(z.tool);
                   }}
                 >
                   {z.label}
@@ -1655,7 +2113,7 @@ export const EditorScreen: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* Active Tool & Direct Element Inspector */}
+        {/* Right / Bottom Studio Controls: Quick Media Row + Clip List / Active Tool Inspector */}
         <section
           ref={controlsRef}
           className="editor-controls"
@@ -1671,26 +2129,59 @@ export const EditorScreen: React.FC<Props> = ({
             }
           }}
         >
+          {/* Quick Media Action Row (Matching Screenshot 1: + Add Video | Quick pick file | Audio on) */}
+          {!keyboardOpen && (
+            <div className="studio-media-actions">
+              <button
+                type="button"
+                className="studio-action-purple"
+                onClick={() => mainFileInputRef.current?.click()}
+              >
+                <Plus size={14} /> Add Video
+              </button>
+              <button
+                type="button"
+                className="studio-action-purple"
+                onClick={() => setShowQuickPickModal(true)}
+              >
+                <ListChecks size={14} /> Quick pick file
+              </button>
+              <button
+                type="button"
+                className={`studio-action-audio ${project.mainMedia.muted ? 'muted' : ''}`}
+                onClick={() =>
+                  onChange((p) => ({
+                    ...p,
+                    mainMedia: { ...p.mainMedia, muted: !p.mainMedia.muted },
+                  }))
+                }
+              >
+                {project.mainMedia.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                {project.mainMedia.muted ? 'Muted' : 'Audio on'}
+              </button>
+            </div>
+          )}
+
           {(keyboardOpen || isPreviewCollapsed) && (
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                background: '#f8ecef',
-                border: '1px solid #e2cdd4',
+                background: '#f5f3ff',
+                border: '1px solid #ddd6fe',
                 borderRadius: 9,
                 padding: '6px 10px',
                 marginBottom: 8,
               }}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, color: '#7e2d40' }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: '#5b21b6' }}>
                 Typing Mode (Preview Minimized)
               </span>
               <button
                 type="button"
                 className="maroon-pill-btn"
-                style={{ padding: '4px 10px', fontSize: 11.5 }}
+                style={{ padding: '4px 10px', fontSize: 11.5, background: '#6d28d9' }}
                 onClick={() => {
                   (document.activeElement as HTMLElement | null)?.blur?.();
                   setKeyboardOpen(false);
@@ -1702,42 +2193,120 @@ export const EditorScreen: React.FC<Props> = ({
             </div>
           )}
 
-          {currentToolMeta && (
-            <div className="tool-inspector-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <span
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 8,
-                    background: 'var(--maroon-soft)',
-                    color: 'var(--maroon)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {currentToolMeta.icon}
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>
-                    {currentToolMeta.title}
+          {activePanel === 'clips' && !selectedTarget ? (
+            <>
+              {project.mainMedia.type === 'demo' &&
+              !project.pipMedia.url &&
+              !project.introOutro?.introMediaUrl &&
+              !project.introOutro?.outroMediaUrl ? (
+                <div className="studio-no-data-card">
+                  <Inbox size={44} strokeWidth={1.3} color="#cbd5e1" style={{ marginBottom: 8 }} />
+                  <div style={{ fontSize: 15, fontWeight: 600, color: '#9ca3af', marginBottom: 10 }}>
+                    No Data
                   </div>
-                  <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
-                    Tap any layer on canvas to inspect or drag
+                  <p style={{ fontSize: 12, color: '#9ca3af', margin: '0 0 12px', maxWidth: 260 }}>
+                    Tap <strong>+ Add Video</strong> or <strong>Quick pick file</strong> above, or tap any <strong>✎</strong> icon on the screen to edit headlines & tools.
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="ui-card">
+                    <div className="ui-card-title">
+                      <span>Main Clip ({project.mainMedia.type.toUpperCase()})</span>
+                      <button
+                        type="button"
+                        className="ui-btn"
+                        style={{ minHeight: 28, padding: '4px 9px', fontSize: 11.5 }}
+                        onClick={() =>
+                          onChange((p) => ({
+                            ...p,
+                            mainMedia: { ...p.mainMedia, type: 'demo', url: null, slideshowUrls: [], name: 'Blank Studio Scene' },
+                          }))
+                        }
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
+                      {project.mainMedia.name}
+                    </div>
+                    <div className="ui-pill-row" style={{ marginBottom: 8 }}>
+                      {(['cover', 'contain', 'blur-bg'] as MediaFitMode[]).map((fit) => (
+                        <button
+                          key={fit}
+                          type="button"
+                          className={`ui-pill ${project.mainMedia.fitMode === fit ? 'active' : ''}`}
+                          onClick={() =>
+                            onChange((p) => ({ ...p, mainMedia: { ...p.mainMedia, fitMode: fit } }))
+                          }
+                        >
+                          {fit === 'blur-bg' ? 'Blur Backdrop' : fit.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                    {project.mainMedia.type === 'video' && (
+                      <div className="ui-field" style={{ marginBottom: 0 }}>
+                        <label>Playback Speed: {project.mainMedia.playbackRate ?? 1}x</label>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2}
+                          step={0.25}
+                          value={project.mainMedia.playbackRate ?? 1}
+                          onChange={(e) =>
+                            onChange((p) => ({
+                              ...p,
+                              mainMedia: { ...p.mainMedia, playbackRate: parseFloat(e.target.value) },
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="tool-inspector-head">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 8,
+                      background: '#f5f3ff',
+                      color: '#6d28d9',
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {currentToolMeta?.icon ?? <Pencil size={15} />}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>
+                      {currentToolMeta?.title ?? 'Inspector'}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                      Tap any ✎ badge or layer to edit directly
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="ui-pill"
+                  style={{ fontSize: 11, padding: '3px 9px', minHeight: 0, flexShrink: 0 }}
+                  onClick={() => {
+                    onSelectTarget(null);
+                    setActivePanel('clips');
+                  }}
+                >
+                  Clips View
+                </button>
               </div>
-              <span
-                className="ui-pill"
-                style={{ fontSize: 10, padding: '3px 8px', minHeight: 0, flexShrink: 0 }}
-              >
-                {project.aspectRatio}
-              </span>
-            </div>
-          )}
 
-          {renderSelectedInspector()}
+              {renderSelectedInspector()}
 
           {activeTool === 'sticker' && (
             <>
@@ -3743,6 +4312,8 @@ export const EditorScreen: React.FC<Props> = ({
             </div>
             </>
           )}
+            </>
+          )}
         </section>
         </div>
 
@@ -3753,8 +4324,11 @@ export const EditorScreen: React.FC<Props> = ({
               <button
                 key={t.id}
                 type="button"
-                className={`dock-btn ${activeTool === t.id ? 'active' : ''}`}
-                onClick={() => setActiveTool(t.id)}
+                className={`dock-btn ${activePanel === t.id ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTool(t.id);
+                  setActivePanel(t.id);
+                }}
               >
                 {t.icon}
                 <span>{t.label}</span>
@@ -3763,6 +4337,69 @@ export const EditorScreen: React.FC<Props> = ({
           </nav>
         )}
       </div>
+      )}
+
+      {/* Quick Pick Scene & Stock Clip Modal */}
+      {showQuickPickModal && (
+        <div className="modal-backdrop" onClick={() => setShowQuickPickModal(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="ui-card-title">
+              <span>Quick Pick File / Studio Scene</span>
+              <button type="button" className="icon-btn" onClick={() => setShowQuickPickModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+              <button
+                type="button"
+                className="studio-action-purple"
+                onClick={() => {
+                  setShowQuickPickModal(false);
+                  mainFileInputRef.current?.click();
+                }}
+              >
+                <Upload size={14} /> Upload Video / Photo from Device
+              </button>
+            </div>
+            <div className="step2-section-label" style={{ fontSize: 13 }}>
+              Built-in Broadcast Scenes
+            </div>
+            <div className="step2-grid">
+              {(Object.entries(STOCK_SCENES) as [string, string][]).map(([key, url]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="step2-tpl-card"
+                  style={{ padding: 5, cursor: 'pointer', textAlign: 'left' }}
+                  onClick={() => {
+                    onChange((p) => ({
+                      ...p,
+                      mainMedia: {
+                        ...p.mainMedia,
+                        type: 'image',
+                        url,
+                        slideshowUrls: [],
+                        name: key.replace('-', ' ').toUpperCase(),
+                      },
+                    }));
+                    setShowQuickPickModal(false);
+                    setActivePanel('clips');
+                  }}
+                >
+                  <img
+                    src={url}
+                    alt={key}
+                    style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', borderRadius: 6 }}
+                  />
+                  <div style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 3px 1px', textTransform: 'capitalize' }}>
+                    {key.replace('-', ' ')}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Timeline Sheet Modal */}
       {showTimelineModal && (
